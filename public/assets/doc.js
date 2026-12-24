@@ -4,7 +4,8 @@ let id = location.pathname.replace(/^\/+|\/+$/g, '');
 const pageUrl = (frag = '') => `/${id}${embed ? '?embed' : ''}${frag ? `#${frag}` : ''}`;
 const nameEl = $('#name'), slugEl = $('#slug'), out = $('#out'), notice = $('#notice'), noticeText = $('#noticeText'), noticeActions = $('#noticeActions');
 const toc = $('#toc'), preview = $('#preview');
-const editor = DnDEditor.create({ parent: $('#editor'), placeholder: 'Write markdown here', onChange: () => { render(); schedule(); } });
+const editor = DnDEditor.create({ parent: $('#editor'), placeholder: 'Write markdown here', onChange: () => { renderSoon(); schedule(); } });
+editor.setReadOnly(true); // until the document has loaded
 const eScroll = editor.scroller;
 
 // CommonMark + GFM tables/strikethrough via markdown-it. Raw HTML stays off (anyone can edit).
@@ -24,11 +25,11 @@ if (embed) { // links leave the iframe, except in-page #anchors
 let doc, dirty = false, saving = false, timer, cfg = { documentSecurity: false };
 let anchors = []; // the preview's blocks that know their source lines, in document order
 
-// ---- one notice bar under the toolbar; the most important message wins: conflict > locked > toast ----
+// ---- one notice bar under the toolbar; the most important message wins: unsaved > locked > toast ----
 const banners = {};
 function setBanner(kind, text, actions = []) {
   banners[kind] = text ? { text, actions } : null;
-  const k = ['conflict', 'locked', 'toast'].find((x) => banners[x]);
+  const k = ['unsaved', 'locked', 'toast'].find((x) => banners[x]);
   notice.hidden = !k || embed;
   if (!k) return;
   noticeText.textContent = banners[k].text;
@@ -204,7 +205,15 @@ preview.addEventListener('scroll', () => { spy(); clearTimeout(posTimer); posTim
 addEventListener('pagehide', savePos);
 
 // ---- rendering, modes, loading ----
-const render = () => { out.innerHTML = md.render(editor.value); anchors = [...out.querySelectorAll('[data-line]')]; indexHeadings(); };
+let renderTimer, renderCost = 0;
+function render() {
+  clearTimeout(renderTimer); renderTimer = null;
+  const start = performance.now();
+  out.innerHTML = md.render(editor.value); anchors = [...out.querySelectorAll('[data-line]')]; indexHeadings();
+  renderCost = performance.now() - start;
+}
+// While typing: at once in a short document. The longer a redraw takes, the longer it waits for a pause.
+function renderSoon() { clearTimeout(renderTimer); renderTimer = setTimeout(render, Math.min(600, renderCost * 4)); }
 
 function setMode(mode) {
   document.body.className = `mode-${mode}`;
@@ -216,14 +225,20 @@ function show(d) {
   doc = d; dirty = false;
   editor.value = d.content; nameEl.value = d.name; slugEl.value = d.id;
   document.title = d.name || d.id;
-  setBanner('conflict', null); render(); applyAccess();
+  setBanner('unsaved', null); render(); applyAccess();
 }
 
 async function load(first = false) {
-  const r = await api(`/api/docs/${id}`);
-  if (r.status === 404) return missing();
-  if (r.status === 401) return lockedScreen();
-  show(await r.json());
+  let r, d;
+  try { r = await api(`/api/docs/${id}`); d = await r.json(); } catch {}
+  if (r?.status === 404) return missing();
+  if (r?.status === 401) return lockedScreen();
+  if (!r?.ok || !d) {
+    if (first) showScreen("Couldn't load this document.", el('button', { textContent: 'Try again', onclick: () => location.reload() }));
+    else conflict("Couldn't load the latest version. Your text is still here.");
+    return;
+  }
+  show(d);
   if (first) { fitPad(); restore(); alignEditor(); settle(); }
 }
 
@@ -257,16 +272,18 @@ async function save(opts = {}) {
   const body = { name: nameEl.value, content: editor.value, rev: doc.rev, ...opts };
   try {
     const r = await api(`/api/docs/${id}`, json('PUT', body), false);
-    if (r.status === 409) { setBanner('conflict', 'This doc changed elsewhere.', [{ label: 'Load latest', fn: () => load() }, { label: 'Overwrite with mine', fn: () => save({ force: true }) }]); return; }
+    if (r.status === 409) { conflict('This doc changed elsewhere.'); return; }
+    if (r.status === 413) { setBanner('unsaved', 'Not saved: this document is too large (1 MB max). Shorten it, or download a copy from the settings menu.'); return; }
     if (r.status === 401) { doc.canEdit = false; applyAccess(); return; } // the password changed under us
     if (!r.ok) { toast("Couldn't save. Your text is still here; it will retry on your next edit."); return; }
-    doc = await r.json(); setBanner('conflict', null); setBanner('toast', null);
+    doc = await r.json(); setBanner('unsaved', null); setBanner('toast', null);
     document.title = doc.name || doc.id;
     dirty = editor.value !== body.content || nameEl.value !== body.name;
     if (dirty) schedule();
   } catch { toast('Offline? Your text is kept and will be saved when you edit again.'); } finally { saving = false; }
 }
 
+const conflict = (text) => setBanner('unsaved', text, [{ label: 'Load latest', fn: () => load() }, { label: 'Overwrite with mine', fn: () => save({ force: true }) }]);
 nameEl.addEventListener('input', schedule);
 document.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); if (doc) openMenu(true); } // autosave has it covered: offer a download instead
@@ -326,7 +343,7 @@ slugEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') slugEl.blur()
 slugEl.addEventListener('change', async () => {
   if (slugEl.value === id) return;
   await save();
-  if (dirty || banners.conflict) { slugEl.value = id; return; }
+  if (dirty || banners.unsaved) { slugEl.value = id; return; }
   const r = await api(`/api/docs/${id}/rename`, json('POST', { id: slugEl.value }));
   const b = await r.json().catch(() => ({}));
   if (!r.ok) { slugEl.value = id; toast(b.error || "Couldn't change the id."); return; }
@@ -405,6 +422,7 @@ ${rules.filter((r) => r.selectorText?.startsWith('.prose')).map((r) => r.cssText
 const escapeHtml = (t) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
 function exportHtml() {
+  if (renderTimer) render(); // include the last few keystrokes
   const clone = out.cloneNode(true);
   clone.querySelectorAll('[data-line], [data-end]').forEach((e) => { e.removeAttribute('data-line'); e.removeAttribute('data-end'); });
   clone.querySelectorAll('a[href^="/"]:not([href^="//"])').forEach((a) => a.setAttribute('href', location.origin + a.getAttribute('href'))); // links keep working offline
