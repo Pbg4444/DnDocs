@@ -52,6 +52,9 @@ app.use(express.json({ limit: '3mb' })); // a 1 MB document (the store's limit) 
 app.use('/vendor/markdown-it', express.static(path.join(root, 'node_modules/markdown-it/dist')));
 app.use('/vendor/task-lists', express.static(path.join(root, 'node_modules/markdown-it-task-lists/dist')));
 app.use('/assets', express.static(path.join(root, 'public/assets')));
+// An SVG can contain scripts. As a picture in a document they never run; the policy also stops them, and anything
+// from other sites, when its address is opened. Its own styles, fonts and pictures are fine.
+const IMAGE_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; sandbox";
 app.use(
   '/i',
   express.static(images.FOLDER, {
@@ -62,7 +65,7 @@ app.use(
     setHeaders: (res, file) =>
       res.set({
         'Content-Type': images.TYPES[path.extname(file).slice(1)] || 'application/octet-stream',
-        'Content-Security-Policy': "default-src 'none'; sandbox",
+        'Content-Security-Policy': IMAGE_CSP,
       }),
   }),
 );
@@ -332,7 +335,7 @@ app.post(
     const err = await new Promise((done) => readImage(req, res, done));
     if (err?.type === 'entity.too.large') return failed(413, `Image too large (${limits.image_size_mb} MB max).`);
     const type = !err && Buffer.isBuffer(req.body) && images.typeOf(req.body);
-    if (!type) return failed(400, 'Only PNG, JPEG, GIF, WebP and AVIF images can be added.');
+    if (!type) return failed(400, 'Only PNG, JPEG, GIF, WebP, AVIF and SVG images can be added.');
     if (limits.images_total_mb && (await images.space()) + req.body.length > limits.images_total_mb * MB)
       return failed(507, 'There is no space left for images on this server.');
     res.status(201).json({ url: `/i/${await images.add(req.body, type)}` });

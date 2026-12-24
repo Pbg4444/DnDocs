@@ -455,10 +455,7 @@ test('images: upload, types, limits, cleaning up', async (t) => {
   await call('POST', '/api/docs', { id: 'doc' });
   await call('POST', '/api/docs', { id: 'other' });
   assert.equal((await upload('nope', PNG)).status, 404);
-  assert.equal(
-    (await upload('doc', '<svg xmlns="http://www.w3.org/2000/svg"/>', { 'content-type': 'image/svg+xml' })).status,
-    400,
-  );
+  assert.equal((await upload('doc', '<html><svg/></html>', { 'content-type': 'image/svg+xml' })).status, 400);
   assert.equal((await upload('doc', '{}', { 'content-type': 'application/json' })).status, 400);
   assert.equal((await upload('doc', Buffer.concat([PNG, Buffer.alloc(2000)]))).status, 413);
 
@@ -494,6 +491,25 @@ test('images: upload, types, limits, cleaning up', async (t) => {
     [404, 404, 200],
   );
   assert.ok(fs.readdirSync(path.join(data, '.images')).includes(third.slice(3)));
+});
+
+test('images: SVG', async (t) => {
+  const { call, base } = await serve(t);
+  await call('POST', '/api/docs', { id: 'doc' });
+  const upload = (body) => fetch(`${base}/api/docs/doc/images`, { method: 'POST', body });
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>';
+  const { url } = await (await upload(svg)).json();
+  assert.match(url, /^\/i\/[0-9a-f]{32}\.svg$/);
+  const got = await fetch(base + url);
+  assert.equal(await got.text(), svg);
+  assert.equal(got.headers.get('content-type'), 'image/svg+xml');
+  const policy = got.headers.get('content-security-policy').split('; ');
+  assert.ok(policy.includes('sandbox') && policy.includes("default-src 'none'"));
+  assert.ok(!policy.some((p) => /script/.test(p)), 'nothing allows scripts');
+
+  await call('PUT', '/api/docs/doc', { content: `![](${url})`, force: true });
+  const zipped = unzip(Buffer.from(await (await fetch(`${base}/api/export`)).arrayBuffer()));
+  assert.equal(String(zipped[url.slice(1)]), svg);
 });
 
 test('images: need the right to edit, and can be off', async (t) => {

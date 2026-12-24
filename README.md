@@ -64,7 +64,8 @@ Open pages, embeds included, pick up changes within a few seconds, without losin
 
 Paste an image, drop it into the editor, or use the gear menu > Insert image (phones offer the camera and the gallery there). Whoever can edit a document can add images to it.
 
-- PNG, JPEG, GIF, WebP and AVIF, up to 5 MB each. The limits are in `config.yaml`.
+- PNG, JPEG, GIF, WebP, AVIF and SVG, up to 5 MB each. The limits are in `config.yaml`.
+- SVG files are kept as they are, but scripts in them do not run, neither in a document nor when the image is opened by its address.
 - The browser makes photos smaller before uploading and removes what the camera stored in them, such as the location. Images sent straight to the API are kept as they are.
 - Images have long random names, but no password: whoever has the address of an image can open it, also when its document is locked.
 - An image is removed together with the last document that uses it, once that is deleted for good. One that is in no document, edit history or trash goes after 30 days.
