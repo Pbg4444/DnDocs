@@ -12,7 +12,8 @@ security:
   # (A document with its own password uses that password instead; the master password still works.)
   ask_password_for_editing_docs: false
 
-  # The whole homepage needs the master password before it shows anything (the Create form too).
+  # The whole homepage needs the master password before it shows anything. Creating documents then
+  # needs it too, whatever ask_password_for_creating_docs says.
   # Without this, the homepage always offers Create; the document list below it is open to everyone
   # when there is no master password, and behind a lock icon (master password) when there is one.
   ask_password_for_viewing_homepage: false
