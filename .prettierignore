@@ -1,0 +1,6 @@
+# documents, not code: never reformat what people wrote
+data/
+
+# generated
+package-lock.json
+public/assets/editor.bundle.js
