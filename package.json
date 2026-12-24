@@ -2,6 +2,7 @@
   "name": "dndocs",
   "version": "0.1.0",
   "description": "Tiny anonymous markdown pad: one doc per URL, split view, embeddable.",
+  "license": "GPL-3.0-only",
   "type": "module",
   "main": "server.js",
   "scripts": {
