@@ -2,7 +2,8 @@
 # (Set CONFIG=/path/to/other.yaml to use a different file.)
 security:
   # One password that unlocks everything: every option below, and every document's own password.
-  # Empty = no master password. Keep this file private (e.g. chmod 600).
+  # Empty = no master password. Keep this file private (e.g. chmod 600), or leave this empty and set the
+  # environment variable MASTER_PASSWORD instead.
   master_password: ''
 
   # Creating a document needs the master password. The homepage shows a lock instead of the Create form.
@@ -30,3 +31,7 @@ security:
   # once it has one. With no master password set, the first password on a document can be set
   # by anyone who can edit it.
   ask_password_for_editing_document_security: true
+
+limits:
+  # New documents one visitor can create in an hour. The master password has no limit. 0 = no limit.
+  new_docs_per_hour: 30

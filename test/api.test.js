@@ -8,13 +8,13 @@ import path from 'node:path';
 
 const root = path.resolve(import.meta.dirname, '..');
 
-function launch(t, security) {
+function launch(t, security, limits, env) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dndocs-test-'));
-  fs.writeFileSync(path.join(dir, 'config.yaml'), JSON.stringify({ security }));
+  fs.writeFileSync(path.join(dir, 'config.yaml'), JSON.stringify({ security, limits }));
   const data = path.join(dir, 'data');
   const child = spawn(process.execPath, ['server.js'], {
     cwd: root,
-    env: { ...process.env, PORT: '0', DATA_DIR: data, CONFIG: path.join(dir, 'config.yaml') },
+    env: { ...process.env, PORT: '0', DATA_DIR: data, CONFIG: path.join(dir, 'config.yaml'), ...env },
   });
   const exited = new Promise((resolve) => child.on('exit', resolve));
   t.after(async () => {
@@ -29,8 +29,8 @@ function launch(t, security) {
   return { child, data, exited, stderr: () => stderr };
 }
 
-async function serve(t, security = {}) {
-  const { child, data, exited, stderr } = launch(t, security);
+async function serve(t, security, limits, env) {
+  const { child, data, exited, stderr } = launch(t, security, limits, env);
   const base = await Promise.race([
     new Promise((resolve) =>
       child.stdout.on('data', (d) => {
@@ -59,7 +59,7 @@ async function serve(t, security = {}) {
   };
   const status = async (...args) => (await call(...args)).status;
   const token = async (password, id) => (await call('POST', '/api/auth', { password, id })).body.token;
-  return { call, status, token, data };
+  return { call, status, token, data, base };
 }
 
 test('create, read, save, rename', async (t) => {
@@ -284,6 +284,35 @@ test('history is only for those who may edit, and is not inherited', async (t) =
   fs.unlinkSync(path.join(data, 'doc.md')); // removed by hand, history left behind
   await call('POST', '/api/docs', { id: 'doc' });
   assert.deepEqual((await call('GET', '/api/docs/doc/history')).body, []);
+});
+
+test('new documents are limited per visitor', async (t) => {
+  const { call, status, token } = await serve(t, { master_password: 'master' }, { new_docs_per_hour: 3 });
+  assert.equal(await status('POST', '/api/docs', { id: 'a_b' }), 400);
+  const made = await Promise.all(Array.from({ length: 5 }, () => status('POST', '/api/docs', {})));
+  assert.deepEqual(made.sort(), [201, 201, 201, 429, 429], 'failed ones do not count');
+  assert.equal(await status('POST', '/api/docs', {}, { token: await token('master') }), 201);
+  assert.match((await call('POST', '/api/docs', {})).body.error, /Too many/);
+});
+
+test('responses are compressed and carry security headers', async (t) => {
+  const { base } = await serve(t);
+  const r = await fetch(`${base}/assets/editor.bundle.js`, { headers: { 'accept-encoding': 'gzip' } });
+  assert.equal(r.headers.get('content-encoding'), 'gzip');
+  const page = await fetch(`${base}/`);
+  assert.match(page.headers.get('content-security-policy'), /default-src 'self'/);
+  assert.equal(page.headers.get('x-content-type-options'), 'nosniff');
+});
+
+test('the master password can come from the environment', async (t) => {
+  const { status, token } = await serve(
+    t,
+    { ask_password_for_creating_docs: true },
+    {},
+    { MASTER_PASSWORD: 'from-env' },
+  );
+  assert.equal(await status('POST', '/api/docs', {}), 401);
+  assert.equal(await status('POST', '/api/docs', {}, { token: await token('from-env') }), 201);
 });
 
 test('config mistakes stop the server', async (t) => {
