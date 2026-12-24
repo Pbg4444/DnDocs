@@ -75,6 +75,7 @@ test('create, read, save, rename', async (t) => {
   assert.deepEqual([made.body.id, made.body.name, made.body.content, made.body.canEdit], ['my-doc', 'Name', '', true]);
   assert.match((await call('POST', '/api/docs', {})).body.id, /^[a-z0-9]{8}$/);
   assert.equal(await status('POST', '/api/docs', { id: 'my-doc' }), 409);
+  assert.match((await call('POST', '/api/docs', { id: 'trash' })).body.error, /reserved/);
   for (const id of ['api', 'trash', '-x', 'a', 'a_b', 'x'.repeat(65)])
     assert.equal(await status('POST', '/api/docs', { id }), 400, id);
 
