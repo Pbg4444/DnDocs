@@ -43,6 +43,7 @@ const can = {
   // whoever may edit, except that a document's first password can be reserved for the master password
   security: (req, rec) => can.edit(req, rec)
     && (isMaster(req) || hasDocPw(rec) || !hasMaster || !S.ask_password_for_editing_document_security),
+  delete: (req, rec) => isMaster(req) || docGrant(req, rec) || (!S.ask_password_for_deleting_docs && can.edit(req, rec)),
 };
 const DENIED = {
   list: 'The document list needs the master password.',
@@ -50,6 +51,7 @@ const DENIED = {
   view: 'This document is locked.',
   edit: 'A password is needed to edit.',
   security: 'A password is needed to change security settings.',
+  delete: 'A password is needed to delete documents.',
 };
 // 401 tells the page which password to ask for: the document's own, or the master password
 function deny(res, rec, what) {
@@ -58,7 +60,7 @@ function deny(res, rec, what) {
 }
 
 const hide = ({ pw, ...rest }) => rest; // never send password hashes out
-const pub = (rec, req) => ({ ...hide(rec), lock: hasDocPw(rec) ? rec.lock : null, canEdit: can.edit(req, rec), canSecurity: can.security(req, rec) });
+const pub = (rec, req) => ({ ...hide(rec), lock: hasDocPw(rec) ? rec.lock : null, canEdit: can.edit(req, rec), canSecurity: can.security(req, rec), canDelete: can.delete(req, rec) });
 
 const wrap = (fn) => (req, res) => fn(req, res).catch((e) => {
   if (e instanceof store.StoreError) return res.status(e.status).json({ error: e.message });
@@ -109,6 +111,16 @@ app.put('/api/docs/:id', wrap(async (req, res) => {
   res.json(pub(await store.save(rec.id, req.body || {}), req));
 }));
 
+app.delete('/api/docs/:id', wrap(async (req, res) => {
+  const rec = await store.get(req.params.id);
+  if (!can.delete(req, rec)) {
+    if (hasMaster || hasDocPw(rec)) return deny(res, rec, 'delete');
+    return res.status(403).json({ error: 'Deleting needs a password, and this document has none.' });
+  }
+  await store.remove(rec.id);
+  res.status(204).end();
+}));
+
 app.post('/api/docs/:id/rename', wrap(async (req, res) => {
   const rec = await store.get(req.params.id);
   if (!can.edit(req, rec)) return deny(res, rec, 'edit');
@@ -140,7 +152,8 @@ app.put('/api/docs/:id/security', wrap(async (req, res) => {
   }
   const next = await store.setSecurity(rec.id, { pw, lock: mode });
   // whoever just changed it has proven they may, and stays signed in with the new password
-  const out = { ...hide(next), canEdit: true, canSecurity: true };
+  if (next.pw) req.grants.docs[next.id] = auth.pwVersion(next.pw);
+  const out = pub(next, req);
   if (next.pw) out.token = auth.docToken(next.id, next.pw);
   res.json(out);
 }));

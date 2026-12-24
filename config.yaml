@@ -18,6 +18,11 @@ security:
   # when there is no master password, and behind a lock icon (master password) when there is one.
   ask_password_for_viewing_homepage: false
 
+  # Deleting a document (for good) needs the master password, or that
+  # document's own password. If it has neither, it cannot be deleted from the browser.
+  # false = whoever can edit a document can delete it.
+  ask_password_for_deleting_docs: true
+
   # Let documents have their own password (gear menu > Document security).
   # Turning this off hides that entry and ignores any password already set on documents.
   document_specific_security: true
