@@ -7,11 +7,16 @@ $('#create').addEventListener('submit', async (e) => {
   e.preventDefault();
   const btn = $('#create button'), err = $('#error');
   err.textContent = ''; btn.disabled = true;
-  const r = await DnAuth.api('/api/docs', json('POST', { name: $('#name').value.trim() || 'Untitled', id: $('#id').value }));
-  const b = await r.json().catch(() => ({ error: 'Request failed.' }));
-  if (r.ok) location.href = `/${b.id}`;
-  else { err.textContent = b.error; btn.disabled = false; }
+  let b;
+  try {
+    const r = await DnAuth.api('/api/docs', json('POST', { name: $('#name').value.trim() || 'Untitled', id: $('#id').value }));
+    b = await r.json();
+    if (r.ok) { $('#create').reset(); location.href = `/${b.id}`; return; } // the button stays off until the page is gone
+  } catch {}
+  err.textContent = b?.error || "Couldn't create the document. Please try again."; btn.disabled = false;
 });
+// Back can bring this page back exactly as it was left: with the button still off, and an old list
+addEventListener('pageshow', (e) => { $('#create button').disabled = false; if (e.persisted) render(); });
 
 function row(d) {
   const lock = el('span', { className: 'lk' });
