@@ -45,6 +45,10 @@ async function addImages(images, pos) {
     toast('Adding images is turned off on this server.');
     return;
   }
+  if (!editor.scroller.clientHeight) {
+    toast('Switch to split or edit mode to add images.');
+    return;
+  }
   const place = editor.mark(pos); // moves along when the text around it changes meanwhile
   uploading++;
   try {
