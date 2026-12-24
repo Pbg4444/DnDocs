@@ -1049,3 +1049,31 @@ h1 a {
   height: 16px;
   opacity: 0.75;
 }
+
+/* on paper: only the document, in every mode */
+@media print {
+  .bar,
+  .notice,
+  #toc,
+  #editor,
+  #preview > :not(#out) {
+    display: none !important;
+  }
+  body,
+  .wrap,
+  main,
+  .mode-edit .pane {
+    display: block;
+    height: auto;
+  }
+  #preview {
+    overflow: visible;
+    padding: 0 !important;
+  }
+  .prose :is(h1, h2, h3, h4) {
+    break-after: avoid;
+  }
+  .prose :is(img, tr) {
+    break-inside: avoid;
+  }
+}
