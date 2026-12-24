@@ -92,12 +92,10 @@ async function openHistory() {
     if (!doc.canEdit) return;
   }
   await save(); // so the list includes what was just typed
-  const r = await api(`/api/docs/${id}/history`).catch(() => null);
-  if (!r?.ok) {
-    toast("Couldn't load the history.");
-    return;
-  }
-  versions = await r.json();
+  const r = await api(`/api/docs/${id}/history`),
+    b = await r.json();
+  if (!r.ok) return toast(b.error);
+  versions = b;
   fetched.clear();
   picked = null;
   histDiff.replaceChildren();
@@ -130,10 +128,10 @@ histRestore.addEventListener('click', async () => {
     return;
   }
   histRestore.disabled = true;
-  const r = await api(`/api/docs/${id}/history/${picked.start}/restore`, { method: 'POST' }).catch(() => null);
-  const d = await r?.json().catch(() => null);
-  if (!r?.ok || !d) {
-    histInfo.textContent = d?.error || "Couldn't restore it.";
+  const r = await api(`/api/docs/${id}/history/${picked.start}/restore`, { method: 'POST' });
+  const d = await r.json();
+  if (!r.ok) {
+    histInfo.textContent = d.error;
     histRestore.disabled = false;
     return;
   }

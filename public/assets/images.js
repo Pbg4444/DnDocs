@@ -33,9 +33,9 @@ async function upload(file) {
     method: 'POST',
     headers: { 'content-type': blob.type || 'application/octet-stream' },
     body: blob,
-  }).catch(() => null);
-  const b = await r?.json().catch(() => null);
-  if (!r?.ok || !b) throw new Error(b?.error || "Couldn't upload it. Please try again.");
+  });
+  const b = await r.json();
+  if (!r.ok) throw new Error(b.error);
   return b.url;
 }
 
