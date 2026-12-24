@@ -39,6 +39,10 @@ The homepage searches names, ids and text. A document has to contain every word;
 
 Open pages, embeds included, pick up changes within a few seconds, without losing the reader's place. When two people type at the same time, changes to different lines are merged. For changes to the same lines the page asks whether to load the latest version or overwrite it.
 
+## Links between documents
+
+`[[id]]` links to another document, `[[id#Heading]]` to a chapter in it, and `[[id|text]]` shows other text. Below a document, "Linked from" lists the documents that link to it: those that the homepage would show you too.
+
 ## Images
 
 Paste an image, drop it into the editor, or use the gear menu > Insert image (phones offer the camera and the gallery there). Whoever can edit a document can add images to it.

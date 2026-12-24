@@ -7,7 +7,9 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "build": "esbuild src/editor.js --bundle --minify --format=iife --global-name=DnDEditor --outfile=public/assets/editor.bundle.js",
+    "build": "npm run build:editor && npm run build:highlight",
+    "build:editor": "esbuild src/editor.js --bundle --minify --format=iife --global-name=DnDEditor --outfile=public/assets/editor.bundle.js",
+    "build:highlight": "esbuild src/highlight.js --bundle --minify --format=iife --global-name=DnDHighlight --outfile=public/assets/highlight.bundle.js",
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
     "test": "node --test"
@@ -33,6 +35,7 @@
     "esbuild": "^0.28.2",
     "eslint": "^10.17.0",
     "globals": "^17.15.1",
+    "highlight.js": "^11.13.0",
     "prettier": "^3.10.3"
   },
   "allowScripts": {

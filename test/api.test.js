@@ -346,6 +346,34 @@ test('search', async (t) => {
   assert.equal(content, undefined);
 });
 
+test('links between documents', async (t) => {
+  const { call, status, base } = await serve(t);
+  const make = async (id, content, lock) => {
+    await call('POST', '/api/docs', { id, name: `Name of ${id}` });
+    await call('PUT', `/api/docs/${id}`, { content, force: true });
+    if (lock) await call('PUT', `/api/docs/${id}/security`, { password: 'secret', lock });
+  };
+  await make('target', 'myself: [[target]]');
+  await make('wiki', 'see [[Target#Chapter|this]]');
+  await make('markdown', 'see [this](/target)');
+  await make('address', `see ${base}/target?embed`);
+  await make('others', 'see [[target-2]], [x](/targets), https://elsewhere.org/target, target');
+  await make('hidden', '[[target]]', 'view');
+  const from = async (id) => (await call('GET', `/api/docs/${id}/links`)).body.map((d) => d.id).sort();
+  assert.deepEqual(await from('target'), ['address', 'markdown', 'wiki']);
+  await call('POST', '/api/docs/target/rename', { id: 'moved' });
+  assert.deepEqual(await from('moved'), ['address', 'markdown', 'wiki'], 'links to the old id lead here too');
+  assert.deepEqual(await from('others'), []);
+  assert.equal(await status('GET', '/api/docs/hidden/links'), 401);
+
+  const closed = await serve(t, { master_password: 'master', ask_password_for_viewing_homepage: true });
+  for (const id of ['aa', 'bb']) await closed.call('POST', '/api/docs', { id });
+  await closed.call('PUT', '/api/docs/bb', { content: '[[aa]]', force: true });
+  assert.deepEqual((await closed.call('GET', '/api/docs/aa/links')).body, [], 'no names when the list is locked');
+  const token = await closed.token('master');
+  assert.equal((await closed.call('GET', '/api/docs/aa/links', undefined, { token })).body.length, 1);
+});
+
 test('images: upload, types, limits, cleaning up', async (t) => {
   const { call, status, data, base } = await serve(
     t,
