@@ -19,7 +19,7 @@ Env: `PORT`, `DATA_DIR` (default `./data`), `CONFIG` (default `./config.yaml`), 
 - Content width: `--content-width` in `public/assets/app.css`.
 
 ## Menu and downloads
-The gear (top left) opens the settings menu: **Download** (Markdown `.md`, or a self-contained `.html` with the styling inlined), **Document security**, and the **theme switch**. Ctrl/Cmd+S opens it with Download expanded; there is nothing to save by hand because edits autosave.
+The gear (top left) opens the settings menu: **Download** (Markdown `.md`, or a self-contained `.html` with the styling inlined), **Document security**, the **theme switch**, and **Delete document**. Ctrl/Cmd+S opens it with Download expanded; there is nothing to save by hand because edits autosave.
 
 ## Security (`config.yaml`)
 Everything is optional; the defaults leave the site fully open, as before. Restart after editing.
@@ -30,6 +30,7 @@ Everything is optional; the defaults leave the site fully open, as before. Resta
 | `ask_password_for_creating_docs` | false | Creating documents needs the master password |
 | `ask_password_for_editing_docs` | false | Editing any document needs the master password |
 | `ask_password_for_viewing_homepage` | false | The whole homepage needs the master password, and so does creating documents. Otherwise only the document list is locked, and only when a master password is set |
+| `ask_password_for_deleting_docs` | true | Deleting a document needs the master password or that document's own password; with neither set, it cannot be deleted from the browser. `false`: whoever can edit can delete |
 | `document_specific_security` | true | Documents can have their own password (gear menu > Document security) |
 | `ask_password_for_editing_document_security` | true | Changing a document's security needs the master password, or that document's own password once it has one |
 

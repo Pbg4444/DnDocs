@@ -22,7 +22,7 @@ if (embed) { // links leave the iframe, except in-page #anchors
   };
 }
 
-let doc, dirty = false, saving = false, timer, cfg = { documentSecurity: false };
+let doc, dirty = false, saving = false, timer, cfg = { documentSecurity: false, hasMaster: false };
 let anchors = []; // the preview's blocks that know their source lines, in document order
 
 // ---- one notice bar under the toolbar; the most important message wins: unsaved > locked > toast ----
@@ -273,6 +273,7 @@ async function save(opts = {}) {
   try {
     const r = await api(`/api/docs/${id}`, json('PUT', body), false);
     if (r.status === 409) { conflict('This doc changed elsewhere.'); return; }
+    if (r.status === 404) { gone('This document was deleted or moved. Your text is still here.'); return; }
     if (r.status === 413) { setBanner('unsaved', 'Not saved: this document is too large (1 MB max). Shorten it, or download a copy from the settings menu.'); return; }
     if (r.status === 401) { doc.canEdit = false; applyAccess(); return; } // the password changed under us
     if (!r.ok) { toast("Couldn't save. Your text is still here; it will retry on your next edit."); return; }
@@ -284,6 +285,14 @@ async function save(opts = {}) {
 }
 
 const conflict = (text) => setBanner('unsaved', text, [{ label: 'Load latest', fn: () => load() }, { label: 'Overwrite with mine', fn: () => save({ force: true }) }]);
+const gone = (text) => setBanner('unsaved', text, [{ label: 'Create it again', fn: recreate }]);
+async function recreate() { // someone deleted the document while it was open here
+  const r = await api('/api/docs', json('POST', { id, name: nameEl.value })).catch(() => null);
+  const d = await r?.json().catch(() => null);
+  if (!r?.ok || !d) { gone(d?.error || "Couldn't create it. Your text is still here."); return; }
+  doc = d; applyAccess(); save({ force: true });
+}
+
 nameEl.addEventListener('input', schedule);
 document.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); if (doc) openMenu(true); } // autosave has it covered: offer a download instead
@@ -367,6 +376,7 @@ function applyAccess() {
   lockBtn.classList.toggle('locked', locked);
   lockBtn.title = locked ? 'Locked: click to enter the password' : 'Password protected: click for security settings';
   secBtn.hidden = !cfg.documentSecurity;
+  $('#delBtn').hidden = false;
   setBanner('locked', locked ? (doc.lock ? "Locked: enter this document's password to edit." : 'Locked: enter the master password to edit.') : null, [{ label: 'Unlock', fn: unlockEdit }]);
 }
 
@@ -374,7 +384,7 @@ async function refreshAccess() { // after (un)locking: pick up what I may do now
   const r = await api(`/api/docs/${id}`, {}, false);
   if (!r.ok) return;
   const d = await r.json();
-  if (dirty) { Object.assign(doc, { canEdit: d.canEdit, canSecurity: d.canSecurity, lock: d.lock }); applyAccess(); } else show(d);
+  if (dirty) { Object.assign(doc, { canEdit: d.canEdit, canSecurity: d.canSecurity, canDelete: d.canDelete, lock: d.lock }); applyAccess(); } else show(d);
 }
 
 const askPassword = () => DnAuth.unlock({ needs: doc.lock ? 'doc' : 'master', id });
@@ -384,7 +394,7 @@ async function unlockEdit() {
   if (dirty && doc.canEdit) schedule();
 }
 
-// ---- settings menu (gear): Download > Markdown / HTML, Document security, theme ----
+// ---- settings menu (gear): Download > Markdown / HTML, Document security, theme, Delete ----
 const subOpen = (open) => { dl.classList.toggle('open', open); dlBtn.setAttribute('aria-expanded', String(open)); };
 function openMenu(withDownload = false) {
   menu.hidden = false; gear.setAttribute('aria-expanded', 'true');
@@ -463,7 +473,7 @@ async function submitSecurity(body) {
   const d = await r.json().catch(() => ({}));
   if (!r.ok) { secErr.textContent = d.error || "Couldn't save."; return; }
   if (d.token) DnAuth.setDoc(id, d.token); // whoever sets the password stays unlocked
-  Object.assign(doc, { rev: d.rev, lock: d.lock, canEdit: d.canEdit, canSecurity: d.canSecurity });
+  Object.assign(doc, { rev: d.rev, lock: d.lock, canEdit: d.canEdit, canSecurity: d.canSecurity, canDelete: d.canDelete });
   applyAccess(); secDlg.close();
   toast(d.lock ? 'Password saved.' : 'Password removed.');
 }
@@ -478,6 +488,32 @@ secRemove.addEventListener('click', () => submitSecurity({ remove: true }));
 $('#secCancel').addEventListener('click', () => secDlg.close());
 secBtn.addEventListener('click', openSecurity);
 lockBtn.addEventListener('click', () => (doc.canEdit ? openSecurity() : unlockEdit()));
+
+// ---- delete (gear menu) ----
+const delDlg = $('#delDlg'), delErr = $('#delErr');
+
+async function openDelete() {
+  closeMenu();
+  if (!doc.canDelete) {
+    if (!doc.lock && !cfg.hasMaster) { toast(`Deleting needs a password, and this document has none.${cfg.documentSecurity ? ' Set one under Document security first.' : ''}`); return; }
+    if (!(await askPassword())) return;
+    await refreshAccess();
+    if (!doc.canDelete) { toast("That password doesn't allow deleting this document."); return; }
+  }
+  delErr.textContent = '';
+  $('#delText').textContent = `“${nameEl.value || id}” will be deleted for good.`;
+  delDlg.showModal();
+}
+$('#delForm').addEventListener('submit', async (e) => {
+  e.preventDefault(); delErr.textContent = '';
+  const r = await api(`/api/docs/${id}`, { method: 'DELETE' }).catch(() => null);
+  if (!r?.ok) { delErr.textContent = (await r?.json().catch(() => null))?.error || "Couldn't delete it."; return; }
+  clearTimeout(timer); dirty = false; doc = null; // nothing left to save, here or in the reading position
+  try { localStorage.removeItem(posKey()); } catch {}
+  location.replace('/'); // so that Back does not return to a deleted document
+});
+$('#delCancel').addEventListener('click', () => delDlg.close());
+$('#delBtn').addEventListener('click', openDelete);
 
 const savedMode = store.get('dndocs:mode');
 setMode(embed ? 'view' : ['edit', 'split', 'view'].includes(savedMode) ? savedMode : 'split');
