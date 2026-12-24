@@ -18,6 +18,7 @@ $('#create').addEventListener('submit', async (e) => {
     b = await r.json();
     if (r.ok) {
       $('#create').reset();
+      justCreated.note(b.id);
       location.href = `/${b.id}`;
       return;
     } // the button stays off until the page is gone

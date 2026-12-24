@@ -19,9 +19,9 @@ const PORT = process.env.PORT || 3000;
 // e.g. FRAME_ANCESTORS="https://mysite.com https://other.com"; unset = any site may embed.
 const FRAME_ANCESTORS = process.env.FRAME_ANCESTORS;
 
-let S, limits;
+let S, limits, documents;
 try {
-  ({ security: S, limits } = loadConfig());
+  ({ security: S, limits, documents } = loadConfig());
 } catch (e) {
   console.error(e.message);
   process.exit(1);
@@ -138,6 +138,7 @@ app.get('/api/config', (req, res) =>
   res.json({
     documentSecurity: S.document_specific_security,
     imageMb: limits.image_size_mb,
+    defaultMode: documents.default_mode,
     canCreate: can.create(req),
     canList: can.list(req),
     isMaster: isMaster(req),

@@ -28,7 +28,7 @@ let doc,
   dirty = false,
   saving = false,
   timer,
-  cfg = { documentSecurity: false };
+  cfg = { documentSecurity: false, defaultMode: 'view' };
 
 // ---- one notice bar under the toolbar; the most important message wins, in this order: ----
 const banners = {};
@@ -196,7 +196,7 @@ function jump(hid) {
   if (!h) return;
   sync.lead('preview');
   h.scrollIntoView({ block: 'start' });
-  history.replaceState(null, '', pageUrl(hid));
+  history.replaceState(history.state, '', pageUrl(hid));
 }
 
 // open/close: hover with a little intent delay (mouse), tap (touch), focus or Enter (keyboard)
@@ -376,6 +376,7 @@ function renderSoon() {
   renderTimer = setTimeout(render, Math.min(600, renderCost * 4));
 }
 
+// The mode belongs to this visit: a reload keeps it (history.state), another document or tab starts anew.
 function setMode(mode) {
   const line = doc ? sync.line() : 0;
   document.body.className = `mode-${mode}`;
@@ -384,6 +385,15 @@ function setMode(mode) {
     .forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)));
   fitPad();
   sync.goTo(line);
+}
+function chooseMode(mode) {
+  setMode(mode);
+  history.replaceState({ mode }, '');
+}
+function firstMode() {
+  if (embed) return setMode('view');
+  if (justCreated.check(id) && cfg.defaultMode === 'view') return chooseMode('split');
+  setMode(history.state?.mode || cfg.defaultMode);
 }
 
 function show(d) {
@@ -457,8 +467,10 @@ function lockedScreen() {
 function missing() {
   const create = async () => {
     const r = await api('/api/docs', json('POST', { id, name: id }));
-    if (r.ok) location.reload();
-    else $('.page').append(el('p', { className: 'error', textContent: (await r.json()).error }));
+    if (r.ok) {
+      justCreated.note(id);
+      location.reload();
+    } else $('.page').append(el('p', { className: 'error', textContent: (await r.json()).error }));
   };
   showScreen(
     `There is no doc at /${id}.`,
@@ -586,7 +598,7 @@ function takeIn(d) {
 function follow(newId) {
   id = newId;
   slugEl.value = id;
-  history.replaceState(null, '', pageUrl(location.hash.slice(1)));
+  history.replaceState(history.state, '', pageUrl(location.hash.slice(1)));
   toast(`This document is now at /${id}.`);
   if (dirty) schedule();
 }
@@ -603,12 +615,7 @@ document.addEventListener('keydown', (e) => {
   } // autosave has it covered: offer a download instead
 });
 
-document.querySelectorAll('[data-mode]').forEach((b) =>
-  b.addEventListener('click', () => {
-    setMode(b.dataset.mode);
-    store.set('dndocs:mode', b.dataset.mode); // remembered per browser, not in the URL
-  }),
-);
+document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => chooseMode(b.dataset.mode)));
 
 // ---- id (url) changes ----
 slugEl.addEventListener('input', () => {
@@ -642,7 +649,7 @@ slugEl.addEventListener('change', async () => {
   doc = b;
   slugEl.value = id;
   if (pos) store.set(posKey(), pos);
-  history.replaceState(null, '', pageUrl(location.hash.slice(1)));
+  history.replaceState(history.state, '', pageUrl(location.hash.slice(1)));
   toast(`Links to /${old} now lead here.`, { label: 'Stop that', fn: stopForwarding });
 });
 async function stopForwarding() {
@@ -905,11 +912,10 @@ $('#delForm').addEventListener('submit', async (e) => {
 $('#delCancel').addEventListener('click', () => delDlg.close());
 $('#delBtn').addEventListener('click', openDelete);
 
-const savedMode = store.get('dndocs:mode');
-setMode(embed ? 'view' : ['edit', 'split', 'view'].includes(savedMode) ? savedMode : 'split');
 (async () => {
   try {
-    cfg = await (await fetch('/api/config')).json();
+    cfg = { ...cfg, ...(await (await fetch('/api/config')).json()) };
   } catch {}
+  firstMode();
   await load(true);
 })();

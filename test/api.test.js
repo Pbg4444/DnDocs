@@ -9,9 +9,9 @@ import zlib from 'node:zlib';
 
 const root = path.resolve(import.meta.dirname, '..');
 
-function launch(t, security, limits, env) {
+function launch(t, security, limits, env, documents) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dndocs-test-'));
-  fs.writeFileSync(path.join(dir, 'config.yaml'), JSON.stringify({ security, limits }));
+  fs.writeFileSync(path.join(dir, 'config.yaml'), JSON.stringify({ security, limits, documents }));
   const data = path.join(dir, 'data');
   const child = spawn(process.execPath, ['server.js'], {
     cwd: root,
@@ -591,6 +591,13 @@ test('without a config file it does not start', async (t) => {
   const { exited, stderr } = launch(t, {}, {}, { CONFIG: 'missing.yaml' });
   assert.equal(await exited, 1);
   assert.match(stderr(), /no master password/);
+});
+
+test('the default view mode', async (t) => {
+  assert.equal((await (await serve(t)).call('GET', '/api/config')).body.defaultMode, 'view');
+  const { exited, stderr } = launch(t, { master_password: 'x' }, {}, {}, { default_mode: 'preview' });
+  assert.equal(await exited, 1);
+  assert.match(stderr(), /default_mode must be one of: view, split, edit/);
 });
 
 test('config mistakes stop the server', async (t) => {

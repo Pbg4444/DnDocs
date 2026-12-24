@@ -18,7 +18,7 @@ Documents are kept in the `dndocs` volume. Add `-v ./config.yaml:/app/config.yam
 ## URLs
 
 - `/` the Create form (name, optional id), and the list of documents below it. A lock icon stands in for whatever needs the master password (see Security); one lock covers both if both do
-- `/<id>` the editor. The view mode (edit / split / view) is remembered per browser, not kept in the URL
+- `/<id>` a document. It opens in the mode set by `default_mode` in `config.yaml`: `view` (the default), `split` or `edit`. The buttons at the top switch the mode for this visit only. With `view`, a document that was just created opens in split
 - `/<id>?embed` no UI except the chapter rail, view-only. `?embed` is the only query parameter
 - `/<id>#chapter-slug` opens at that chapter (works in `?embed#...` too)
 

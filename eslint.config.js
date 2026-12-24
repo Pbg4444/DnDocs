@@ -3,7 +3,7 @@ import globals from 'globals';
 
 // The pages use classic scripts, so what one file defines is a global in the ones loaded after it.
 const names = (list) => Object.fromEntries(list.split(' ').map((n) => [n, 'readonly']));
-const common = names('$ el json');
+const common = names('$ el json justCreated');
 const page = { ...common, ...names('DnAuth') };
 const doc = names('api askPassword cfg closeMenu dirty doc editor id nameEl save setBanner show toast unlockEdit');
 const browser = (file, extra = {}) => ({
