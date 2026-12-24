@@ -14,7 +14,14 @@ const browser = (file, extra = {}) => ({
 export default [
   { ignores: ['public/assets/editor.bundle.js', 'data/'] },
   js.configs.recommended,
-  { rules: { 'no-empty': ['error', { allowEmptyCatch: true }], 'no-unused-vars': ['error', { ignoreRestSiblings: true, argsIgnorePattern: '^_' }], eqeqeq: 'error', 'prefer-const': ['error', { destructuring: 'all' }] } },
+  {
+    rules: {
+      'no-empty': ['error', { allowEmptyCatch: true }],
+      'no-unused-vars': ['error', { ignoreRestSiblings: true, argsIgnorePattern: '^_' }],
+      eqeqeq: 'error',
+      'prefer-const': ['error', { destructuring: 'all' }],
+    },
+  },
   { files: ['server.js', 'lib/**', 'test/**', 'eslint.config.js'], languageOptions: { globals: globals.node } },
   { files: ['src/**'], languageOptions: { globals: globals.browser } },
   browser('common'),

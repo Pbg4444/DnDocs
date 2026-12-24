@@ -11,7 +11,11 @@ import { tags as t } from '@lezer/highlight';
 // Order matters: later rules win, so headings recolor their own # marks.
 const style = HighlightStyle.define([
   { tag: t.processingInstruction, color: 'var(--hl-mark)' },
-  { tag: [t.heading1, t.heading2, t.heading3, t.heading4, t.heading5, t.heading6], color: 'var(--hl-head)', fontWeight: '700' },
+  {
+    tag: [t.heading1, t.heading2, t.heading3, t.heading4, t.heading5, t.heading6],
+    color: 'var(--hl-head)',
+    fontWeight: '700',
+  },
   { tag: t.strong, fontWeight: '700' },
   { tag: t.emphasis, fontStyle: 'italic' },
   { tag: t.strikethrough, textDecoration: 'line-through' },
@@ -32,27 +36,48 @@ export function create({ parent, doc = '', placeholder: hint = '', onChange = ()
       doc,
       extensions: [
         readOnly.of(EditorState.readOnly.of(false)),
-        history(), drawSelection(), highlightActiveLine(), EditorView.lineWrapping, indentUnit.of('  '),
+        history(),
+        drawSelection(),
+        highlightActiveLine(),
+        EditorView.lineWrapping,
+        indentUnit.of('  '),
         keymap.of([indentWithTab, ...defaultKeymap, ...historyKeymap]),
         markdown({ base: markdownLanguage }), // CommonMark + GFM (tables, strikethrough, task lists)
         syntaxHighlighting(style),
         placeholder(hint),
-        EditorView.contentAttributes.of({ spellcheck: 'false', autocapitalize: 'off', autocorrect: 'off', 'aria-label': 'Markdown source' }),
-        EditorView.updateListener.of((u) => { if (u.docChanged && !silent) onChange(); }),
+        EditorView.contentAttributes.of({
+          spellcheck: 'false',
+          autocapitalize: 'off',
+          autocorrect: 'off',
+          'aria-label': 'Markdown source',
+        }),
+        EditorView.updateListener.of((u) => {
+          if (u.docChanged && !silent) onChange();
+        }),
       ],
     }),
   });
   return {
     view,
-    get value() { return view.state.doc.toString(); },
-    set value(v) { // programmatic load: no onChange, not undoable
+    get value() {
+      return view.state.doc.toString();
+    },
+    set value(v) {
+      // programmatic load: no onChange, not undoable
       silent = true;
-      view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: v }, annotations: Transaction.addToHistory.of(false) });
+      view.dispatch({
+        changes: { from: 0, to: view.state.doc.length, insert: v },
+        annotations: Transaction.addToHistory.of(false),
+      });
       silent = false;
     },
-    get scroller() { return view.scrollDOM; },
+    get scroller() {
+      return view.scrollDOM;
+    },
     // locked documents: still selectable and copyable, but not editable
-    setReadOnly(v) { view.dispatch({ effects: readOnly.reconfigure(EditorState.readOnly.of(!!v)) }); },
+    setReadOnly(v) {
+      view.dispatch({ effects: readOnly.reconfigure(EditorState.readOnly.of(!!v)) });
+    },
     // scroll sync works on text positions, not pixels: the (fractional) 0-based source line at the top of the pane...
     lineAtScroll() {
       const y = Math.max(0, view.scrollDOM.scrollTop - view.documentPadding.top);
@@ -61,8 +86,10 @@ export function create({ parent, doc = '', placeholder: hint = '', onChange = ()
     },
     // ...and scrolling so that a (fractional) source line is at the top
     scrollToLine(line) {
-      const doc = view.state.doc, i = Math.min(doc.lines - 1, Math.max(0, Math.floor(line)));
-      const b = view.lineBlockAt(doc.line(i + 1).from), f = i === Math.floor(line) ? line - i : 0;
+      const doc = view.state.doc,
+        i = Math.min(doc.lines - 1, Math.max(0, Math.floor(line)));
+      const b = view.lineBlockAt(doc.line(i + 1).from),
+        f = i === Math.floor(line) ? line - i : 0;
       view.scrollDOM.scrollTo({ top: view.documentPadding.top + b.top + f * b.height, behavior: 'instant' });
     },
     focus: () => view.focus(),

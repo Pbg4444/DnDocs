@@ -12,26 +12,49 @@ function launch(t, security) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dndocs-test-'));
   fs.writeFileSync(path.join(dir, 'config.yaml'), JSON.stringify({ security }));
   const data = path.join(dir, 'data');
-  const child = spawn(process.execPath, ['server.js'], { cwd: root, env: { ...process.env, PORT: '0', DATA_DIR: data, CONFIG: path.join(dir, 'config.yaml') } });
+  const child = spawn(process.execPath, ['server.js'], {
+    cwd: root,
+    env: { ...process.env, PORT: '0', DATA_DIR: data, CONFIG: path.join(dir, 'config.yaml') },
+  });
   const exited = new Promise((resolve) => child.on('exit', resolve));
-  t.after(async () => { child.kill(); await exited; fs.rmSync(dir, { recursive: true, force: true }); });
+  t.after(async () => {
+    child.kill();
+    await exited;
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
   let stderr = '';
-  child.stderr.on('data', (d) => { stderr += d; });
+  child.stderr.on('data', (d) => {
+    stderr += d;
+  });
   return { child, data, exited, stderr: () => stderr };
 }
 
 async function serve(t, security = {}) {
   const { child, data, exited, stderr } = launch(t, security);
   const base = await Promise.race([
-    new Promise((resolve) => child.stdout.on('data', (d) => { const m = String(d).match(/http:\S+/); if (m) resolve(m[0]); })),
-    exited.then(() => { throw new Error(`server stopped: ${stderr()}`); }),
+    new Promise((resolve) =>
+      child.stdout.on('data', (d) => {
+        const m = String(d).match(/http:\S+/);
+        if (m) resolve(m[0]);
+      }),
+    ),
+    exited.then(() => {
+      throw new Error(`server stopped: ${stderr()}`);
+    }),
   ]);
   // call('PUT', '/x', body, { token, session }) -> { status, body, text }
   const call = async (method, url, body, { token = '', session = 'me' } = {}) => {
-    const r = await fetch(base + url, { method, redirect: 'manual', headers: { 'content-type': 'application/json', 'x-auth': token, 'x-session': session }, body: body === undefined ? undefined : JSON.stringify(body) });
+    const r = await fetch(base + url, {
+      method,
+      redirect: 'manual',
+      headers: { 'content-type': 'application/json', 'x-auth': token, 'x-session': session },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
     const text = await r.text();
     let parsed;
-    try { parsed = JSON.parse(text); } catch {}
+    try {
+      parsed = JSON.parse(text);
+    } catch {}
     return { status: r.status, body: parsed, text, location: r.headers.get('location') };
   };
   const status = async (...args) => (await call(...args)).status;
@@ -46,7 +69,8 @@ test('create, read, save, rename', async (t) => {
   assert.deepEqual([made.body.id, made.body.name, made.body.content, made.body.canEdit], ['my-doc', 'Name', '', true]);
   assert.match((await call('POST', '/api/docs', {})).body.id, /^[a-z0-9]{8}$/);
   assert.equal(await status('POST', '/api/docs', { id: 'my-doc' }), 409);
-  for (const id of ['api', '-x', 'a', 'a_b', 'x'.repeat(65)]) assert.equal(await status('POST', '/api/docs', { id }), 400, id);
+  for (const id of ['api', '-x', 'a', 'a_b', 'x'.repeat(65)])
+    assert.equal(await status('POST', '/api/docs', { id }), 400, id);
 
   const saved = await call('PUT', '/api/docs/my-doc', { content: '---\nname: x\n---\nbody', rev: made.body.rev });
   assert.equal(saved.body.content, '---\nname: x\n---\nbody');
@@ -57,7 +81,8 @@ test('create, read, save, rename', async (t) => {
 
 test('pages', async (t) => {
   const { call } = await serve(t);
-  for (const url of ['/', '/any-doc', '/assets/doc.js', '/vendor/markdown-it/markdown-it.min.js']) assert.equal((await call('GET', url)).status, 200, url);
+  for (const url of ['/', '/any-doc', '/assets/doc.js', '/vendor/markdown-it/markdown-it.min.js'])
+    assert.equal((await call('GET', url)).status, 200, url);
   assert.equal((await call('GET', '/Any-Doc?embed')).location, '/any-doc?embed');
   assert.equal((await call('GET', '/bad_id')).status, 404);
 });
@@ -70,13 +95,15 @@ test('a save on top of a newer one is refused, without leaking the password hash
   assert.equal(stale.status, 409);
   assert.doesNotMatch(stale.text, /scrypt/);
   assert.equal((await call('PUT', '/api/docs/doc', { content: 'x', force: true }, { token })).status, 200);
-  for (const url of ['/api/docs', '/api/docs/doc', '/api/docs/doc/history']) assert.doesNotMatch((await call('GET', url, undefined, { token })).text, /scrypt/);
+  for (const url of ['/api/docs', '/api/docs/doc', '/api/docs/doc/history'])
+    assert.doesNotMatch((await call('GET', url, undefined, { token })).text, /scrypt/);
 });
 
 test('documents up to 1 MB can be saved, whatever is in them', async (t) => {
   const { call } = await serve(t);
   await call('POST', '/api/docs', { id: 'big' });
-  const line = '"quoted"\n', full = line.repeat(Math.floor(1024 * 1024 / line.length));
+  const line = '"quoted"\n',
+    full = line.repeat(Math.floor((1024 * 1024) / line.length));
   assert.equal((await call('PUT', '/api/docs/big', { content: full, force: true })).status, 200);
   const over = await call('PUT', '/api/docs/big', { content: `${full}${line}`, force: true });
   assert.deepEqual([over.status, over.body.error], [413, 'Document too large (1 MB max).']);
@@ -96,15 +123,30 @@ test('document passwords', async (t) => {
     const old = await token('secret', `${lock}-doc`);
     assert.equal(await status('PUT', url, { content: 'x', force: true }, { token: old }), 200);
     const fresh = (await call('PUT', `${url}/security`, { password: 'changed' }, { token: old })).body.token;
-    assert.equal(await status('PUT', url, { content: 'y', force: true }, { token: old }), 401, 'a new password voids old tokens');
+    assert.equal(
+      await status('PUT', url, { content: 'y', force: true }, { token: old }),
+      401,
+      'a new password voids old tokens',
+    );
     const moved = (await call('POST', `${url}/rename`, { id: `${lock}-moved` }, { token: fresh })).body;
-    assert.equal(await status('PUT', `/api/docs/${lock}-moved`, { content: 'z', force: true }, { token: moved.token }), 200);
+    assert.equal(
+      await status('PUT', `/api/docs/${lock}-moved`, { content: 'z', force: true }, { token: moved.token }),
+      200,
+    );
   }
-  assert.deepEqual((await call('GET', '/api/docs')).body.map((d) => d.id), ['edit-moved'], 'view-locked documents are not listed');
+  assert.deepEqual(
+    (await call('GET', '/api/docs')).body.map((d) => d.id),
+    ['edit-moved'],
+    'view-locked documents are not listed',
+  );
 });
 
 test('master password options', async (t) => {
-  const { status, token } = await serve(t, { master_password: 'master', ask_password_for_creating_docs: true, ask_password_for_editing_docs: true });
+  const { status, token } = await serve(t, {
+    master_password: 'master',
+    ask_password_for_creating_docs: true,
+    ask_password_for_editing_docs: true,
+  });
   const master = { token: await token('master') };
   assert.equal(await status('POST', '/api/docs', { id: 'doc' }), 401);
   assert.equal(await status('POST', '/api/docs', { id: 'doc' }, master), 201);
@@ -127,8 +169,15 @@ test('wrong passwords are limited, also when sent all at once', async (t) => {
   const { call, status } = await serve(t);
   await call('POST', '/api/docs', { id: 'doc' });
   await call('PUT', '/api/docs/doc/security', { password: 'secret' });
-  for (let i = 0; i < 12; i++) assert.equal(await status('POST', '/api/auth', { password: 'secret', id: 'doc' }), 200, 'right passwords do not count');
-  const guesses = await Promise.all(Array.from({ length: 40 }, (_, i) => status('POST', '/api/auth', { password: `guess${i}`, id: 'doc' })));
+  for (let i = 0; i < 12; i++)
+    assert.equal(
+      await status('POST', '/api/auth', { password: 'secret', id: 'doc' }),
+      200,
+      'right passwords do not count',
+    );
+  const guesses = await Promise.all(
+    Array.from({ length: 40 }, (_, i) => status('POST', '/api/auth', { password: `guess${i}`, id: 'doc' })),
+  );
   assert.equal(guesses.filter((s) => s === 403).length, 8);
   assert.equal(guesses.filter((s) => s === 429).length, 32);
   assert.equal(await status('POST', '/api/auth', { password: 'secret', id: 'doc' }), 429);
@@ -165,9 +214,15 @@ test('history: list, read, restore, rename', async (t) => {
   const { call, status } = await serve(t);
   await call('POST', '/api/docs', { id: 'doc' });
   const save = (content, session) => call('PUT', '/api/docs/doc', { content, force: true }, { session });
-  await save('one', 'ann'); await save('one two', 'ann'); await save('three', 'bob');
+  await save('one', 'ann');
+  await save('one two', 'ann');
+  await save('three', 'bob');
   const seen = (await call('GET', '/api/docs/doc/history', undefined, { session: 'ann' })).body;
-  assert.deepEqual(seen.map((v) => v.mine), [false, true], 'newest first, one version per session');
+  assert.deepEqual(
+    seen.map((v) => v.mine),
+    [false, true],
+    'newest first, one version per session',
+  );
   assert.doesNotMatch(JSON.stringify(seen), /ann|bob/);
   assert.equal((await call('GET', `/api/docs/doc/history/${seen[1].start}`)).body.content, 'one two');
 
@@ -175,12 +230,17 @@ test('history: list, read, restore, rename', async (t) => {
   assert.equal(back.body.content, 'one two');
   const after = (await call('GET', '/api/docs/doc/history')).body;
   assert.equal(after.length, 3);
-  assert.equal((await call('GET', `/api/docs/doc/history/${after[1].start}`)).body.content, 'three', 'the replaced text is kept');
+  assert.equal(
+    (await call('GET', `/api/docs/doc/history/${after[1].start}`)).body.content,
+    'three',
+    'the replaced text is kept',
+  );
 
   await call('POST', '/api/docs/doc/rename', { id: 'moved' });
   assert.equal((await call('GET', '/api/docs/moved/history')).body.length, 3);
   assert.equal(await status('GET', '/api/docs/doc/history'), 404);
-  for (const bad of ['1', 'x', '..%2f..%2f.secret']) assert.equal(await status('GET', `/api/docs/moved/history/${bad}`), 404, bad);
+  for (const bad of ['1', 'x', '..%2f..%2f.secret'])
+    assert.equal(await status('GET', `/api/docs/moved/history/${bad}`), 404, bad);
 });
 
 test('history is only for those who may edit, and is not inherited', async (t) => {

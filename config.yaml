@@ -3,7 +3,7 @@
 security:
   # One password that unlocks everything: every option below, and every document's own password.
   # Empty = no master password. Keep this file private (e.g. chmod 600).
-  master_password: ""
+  master_password: ''
 
   # Creating a document needs the master password.
   ask_password_for_creating_docs: false

@@ -5,4 +5,8 @@ const el = (tag, props = {}, ...children) => {
   e.append(...children);
   return e;
 };
-const json = (method, body) => ({ method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }); // fetch options
+const json = (method, body) => ({
+  method,
+  headers: { 'content-type': 'application/json' },
+  body: JSON.stringify(body),
+}); // fetch options
