@@ -1,0 +1,9 @@
+# only what the Dockerfile copies: never documents, history or local files
+*
+!package.json
+!package-lock.json
+!LICENSE
+!config.yaml
+!server.js
+!lib
+!public

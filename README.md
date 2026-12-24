@@ -6,6 +6,13 @@ Anonymous markdown pad: one doc per URL (`/<id>`), plain-text editor, split/view
 
 Env: `PORT`, `DATA_DIR` (default `./data`), `CONFIG` (default `./config.yaml`), `MASTER_PASSWORD` (instead of writing it in the config file), `TRUST_PROXY`, `FRAME_ANCESTORS` (space-separated origins allowed to embed; unset = anyone).
 
+With Docker:
+
+    docker build -t dndocs .
+    docker run -d --name dndocs -p 3000:3000 -v dndocs:/data dndocs
+
+Documents are kept in the `dndocs` volume. Add `-e MASTER_PASSWORD=…` for a master password, and `-v ./config.yaml:/app/config.yaml:ro` for your own settings. With a reverse proxy in front, add `-e TRUST_PROXY=uniquelocal`, so that the limits count visitors and not the proxy.
+
 ## URLs
 
 - `/` the Create form (name, optional id), and the list of documents below it. A lock icon stands in for whatever needs the master password (see Security); one lock covers both if both do
