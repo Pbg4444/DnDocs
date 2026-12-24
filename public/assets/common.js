@@ -1,4 +1,4 @@
-// Small helpers shared by both pages (classic scripts, so these are page-wide names).
+// Small helpers shared by all pages (classic scripts, so these are page-wide names).
 const $ = (s) => document.querySelector(s);
 const el = (tag, props = {}, ...children) => {
   const e = Object.assign(document.createElement(tag), props);
@@ -10,6 +10,7 @@ const json = (method, body) => ({
   headers: { 'content-type': 'application/json' },
   body: JSON.stringify(body),
 }); // fetch options
+const canHover = matchMedia('(hover: hover)'); // a mouse, not a finger
 // Tells the page of a document that it was just created here (once, and only in this tab).
 const justCreated = {
   note(id) {

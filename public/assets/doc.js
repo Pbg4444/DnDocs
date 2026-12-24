@@ -1,3 +1,6 @@
+// The page of a document: showing it, the view modes, saving, live updates, and who may do what. Its other
+// parts have files of their own: markdown.js, sync.js (split view) and toc.js (chapters) are used from here;
+// menu.js, security.js, history.js and images.js use what is defined here.
 const embed = new URLSearchParams(location.search).has('embed'); // the only query param there is
 document.documentElement.classList.toggle('embed', embed);
 let id = location.pathname.replace(/^\/+|\/+$/g, '');
@@ -7,8 +10,7 @@ const nameEl = $('#name'),
   out = $('#out'),
   notice = $('#notice'),
   noticeText = $('#noticeText'),
-  noticeActions = $('#noticeActions');
-const toc = $('#toc'),
+  noticeActions = $('#noticeActions'),
   preview = $('#preview');
 const editor = DnDEditor.create({
   parent: $('#editor'),
@@ -63,7 +65,7 @@ const session = (() => {
 const api = (path, init = {}, prompt = true) =>
   DnAuth.api(path, { ...init, headers: { ...init.headers, 'x-session': session } }, { docId: id, prompt });
 
-// ---- storage (reading positions); never throws ----
+// ---- storage (reading positions, pinned chapters); never throws ----
 const store = {
   get(k) {
     try {
@@ -77,119 +79,22 @@ const store = {
       localStorage.setItem(k, JSON.stringify(v));
     } catch {}
   },
+  remove(k) {
+    try {
+      localStorage.removeItem(k);
+    } catch {}
+  },
 };
 const posKey = () => `dndocs:pos:${id}`;
 
-// ---- chapters: heading ids, a rail of pills, and a pop-out Table of Contents panel (like HackMD) ----
-const canHover = matchMedia('(hover: hover)'),
-  wide = matchMedia('(min-width: 761px)');
-const rail = $('.rail'),
-  panel = $('.panel'),
-  list = $('.list'),
-  pinBtn = $('.pin'),
-  pane = preview.parentElement;
+// ---- the parts of the preview: the text, what links here, and the chapters ----
 const linked = el('p', { className: 'linked', hidden: true }); // the documents that link to this one
-const pad = el('div'); // spacer so even the last chapter can scroll to the top
+const pad = el('div');
 preview.append(linked, pad);
 let renderTimer,
   renderCost = 0;
 const sync = createSync({ editor, preview, out, pad, busy: () => !!renderTimer }); // keeps the panes of the split view level
-let heads = [],
-  tocSig = '',
-  lastCur = null;
-let isOpen = false,
-  overPanel = false,
-  openT,
-  closeT,
-  pinned = !!store.get('dndocs:toc-pin');
-
-function indexHeadings() {
-  const seen = {};
-  heads = [...out.querySelectorAll('h1, h2, h3, h4')];
-  heads.forEach((h) => {
-    const base = headingId(h.textContent);
-    seen[base] = (seen[base] || 0) + 1;
-    h.id = seen[base] > 1 ? `${base}-${seen[base]}` : base;
-  });
-  const sig = heads.map((h) => `${h.tagName}${h.id}\n${h.textContent}`).join('\n');
-  if (sig !== tocSig) {
-    // only rebuild when the chapters actually changed
-    tocSig = sig;
-    lastCur = null;
-    const stack = []; // outline nesting: an ### directly under a # is one step in, whatever the levels skipped
-    rail.replaceChildren();
-    list.replaceChildren();
-    for (const h of heads) {
-      const lvl = +h.tagName[1];
-      while (stack.length && stack[stack.length - 1] >= lvl) stack.pop();
-      const hid = h.id,
-        d = Math.min(3, stack.length);
-      stack.push(lvl);
-      const go = (e) => {
-        e.preventDefault();
-        jump(hid);
-        if (!canHover.matches) setOpen(false);
-      };
-      const pill = el(
-        'a',
-        { href: `#${hid}`, className: `d${d}`, tabIndex: -1, ariaHidden: 'true', onclick: go },
-        el('i'),
-      );
-      const row = el('a', {
-        href: `#${hid}`,
-        className: 'row',
-        title: h.textContent,
-        textContent: h.textContent,
-        onclick: go,
-      });
-      pill.dataset.h = row.dataset.h = hid;
-      row.style.setProperty('--d', d);
-      rail.append(pill);
-      list.append(row);
-    }
-    toc.hidden = !heads.length;
-  }
-  fitPad();
-  spy();
-}
-
-function fitPad() {
-  if (!heads.length || !preview.clientHeight) return;
-  const tail = pad.getBoundingClientRect().top - heads[heads.length - 1].getBoundingClientRect().top;
-  pad.style.height = `${Math.max(0, preview.clientHeight - tail - 24)}px`;
-}
-window.addEventListener('resize', fitPad);
-preview.addEventListener('transitionend', fitPad); // pinning the panel re-wraps the text
-
-// the heading currently at (or just above) the top of the preview
-function current() {
-  const top = preview.getBoundingClientRect().top + 24;
-  let cur = null;
-  for (const h of heads) if (h.getBoundingClientRect().top <= top) cur = h;
-  return cur;
-}
-
-// scroll the panel list so the active chapter sits in the middle (instant when opening)
-function centerActive(smooth) {
-  const el = list.querySelector('[aria-current]');
-  if (el)
-    list.scrollTo({
-      top: Math.max(0, el.offsetTop - (list.clientHeight - el.offsetHeight) / 2),
-      behavior: smooth ? 'smooth' : 'instant',
-    });
-}
-
-function spy() {
-  if (!heads.length) return;
-  const cur = current() || heads[0];
-  if (cur.id === lastCur) return;
-  lastCur = cur.id;
-  toc.querySelectorAll('a').forEach((a) => a.toggleAttribute('aria-current', a.dataset.h === cur.id));
-  const pill = rail.querySelector('[aria-current]');
-  if (pill) rail.scrollTop = Math.max(0, pill.offsetTop - rail.clientHeight / 2);
-  // follow along while the panel is showing, but never move rows under a hovering pointer
-  if ((isOpen || (pinned && wide.matches)) && !overPanel) centerActive(true);
-}
+const toc = createToc({ out, preview, pad, store, jump });
 
 function jump(hid) {
   const h = document.getElementById(hid);
@@ -199,100 +104,13 @@ function jump(hid) {
   history.replaceState(history.state, '', pageUrl(hid));
 }
 
-// open/close: hover with a little intent delay (mouse), tap (touch), focus or Enter (keyboard)
-function setOpen(v) {
-  if (v === isOpen) return;
-  isOpen = v;
-  if (v) centerActive(false); // appears already centered on the active chapter
-  toc.classList.toggle('open', v);
-  rail.setAttribute('aria-expanded', String(v));
-}
-const enter = () => {
-  clearTimeout(closeT);
-  if (canHover.matches && !isOpen) {
-    clearTimeout(openT);
-    openT = setTimeout(() => setOpen(true), 70);
-  }
-};
-const leave = () => {
-  clearTimeout(openT);
-  clearTimeout(closeT);
-  if (canHover.matches) closeT = setTimeout(() => setOpen(false), 280);
-};
-for (const el of [rail, panel]) {
-  el.addEventListener('mouseenter', enter);
-  el.addEventListener('mouseleave', leave);
-}
-panel.addEventListener('mouseenter', () => {
-  overPanel = true;
-});
-panel.addEventListener('mouseleave', () => {
-  overPanel = false;
-});
-rail.addEventListener(
-  'click',
-  (e) => {
-    // on touch the first tap only opens the panel
-    if (!canHover.matches && !isOpen) {
-      e.preventDefault();
-      e.stopPropagation();
-      setOpen(true);
-    }
-  },
-  true,
-);
-rail.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter' || e.key === ' ') {
-    e.preventDefault();
-    setOpen(!isOpen);
-  }
-});
-toc.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') setOpen(false);
-});
-toc.addEventListener('focusin', (e) => {
-  if (e.target.matches(':focus-visible')) {
-    clearTimeout(closeT);
-    setOpen(true);
-  }
-});
-toc.addEventListener('focusout', (e) => {
-  if (!toc.contains(e.relatedTarget)) setOpen(false);
-});
-document.addEventListener('pointerdown', (e) => {
-  if (!toc.contains(e.target)) setOpen(false);
-});
-
-// hovering a row lights up its pill in the rail
-let hotEl = null;
-function hot(hid) {
-  hotEl?.classList.remove('hot');
-  hotEl = hid ? rail.querySelector(`[data-h="${CSS.escape(hid)}"]`) : null;
-  hotEl?.classList.add('hot');
-}
-list.addEventListener('mouseover', (e) => hot(e.target.closest('a')?.dataset.h));
-list.addEventListener('mouseleave', () => hot(null));
-
-// pin: keep the panel docked open next to the text (wide screens)
-function applyPin() {
-  pinBtn.setAttribute('aria-pressed', String(pinned));
-  pane.classList.toggle('pinned', pinned);
-  if (pinned) centerActive(false);
-}
-pinBtn.addEventListener('click', () => {
-  pinned = !pinned;
-  store.set('dndocs:toc-pin', pinned);
-  applyPin();
-});
-applyPin();
-
 // ---- reading position: a #hash wins, otherwise resume where you left off ----
 let posTimer,
   moved = false,
   settling = false;
 function savePos() {
   if (!doc || !preview.clientHeight) return;
-  const cur = current(),
+  const cur = toc.current(),
     top = preview.getBoundingClientRect().top;
   store.set(posKey(), {
     h: cur?.id || null,
@@ -332,7 +150,7 @@ function settle() {
         'load',
         () => {
           if (settling && !moved) {
-            fitPad();
+            toc.fit();
             restore();
             sync.lead('preview');
           }
@@ -353,7 +171,7 @@ function settle() {
   ),
 );
 preview.addEventListener('scroll', () => {
-  spy();
+  toc.spy();
   clearTimeout(posTimer);
   posTimer = setTimeout(savePos, 250);
 });
@@ -366,7 +184,7 @@ function render() {
   const start = performance.now();
   out.innerHTML = md.render(editor.value);
   colorCode(out);
-  indexHeadings();
+  toc.update();
   sync.changed();
   renderCost = performance.now() - start;
 }
@@ -383,7 +201,7 @@ function setMode(mode) {
   document
     .querySelectorAll('[data-mode]')
     .forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)));
-  fitPad();
+  toc.fit();
   sync.goTo(line);
 }
 function chooseMode(mode) {
@@ -428,7 +246,7 @@ async function load(first = false) {
   }
   show(d);
   if (first) {
-    fitPad();
+    toc.fit();
     restore();
     sync.lead('preview');
     settle();
@@ -443,7 +261,7 @@ async function showLinked() {
   const links = docs.flatMap((d) => [', ', el('a', { href: `/${d.id}`, textContent: d.name || d.id })]);
   linked.replaceChildren('Linked from ', ...links.slice(1));
   linked.hidden = false;
-  fitPad();
+  toc.fit();
 }
 
 function showScreen(message, ...actions) {
@@ -540,6 +358,14 @@ async function recreate() {
   save({ force: true });
 }
 
+// It was deleted here: nothing left to save, or to remember.
+function forget() {
+  clearTimeout(timer);
+  dirty = false;
+  doc = null;
+  store.remove(posKey());
+}
+
 // ---- live updates: while the page is visible it asks every few seconds whether the document changed ----
 let unsent = false, // the last save did not get through
   lost = false, // deleted elsewhere
@@ -601,12 +427,6 @@ setInterval(() => visible() && catchUp(), 4000);
 document.addEventListener('visibilitychange', () => (visible() ? catchUp() : save()));
 
 nameEl.addEventListener('input', schedule);
-document.addEventListener('keydown', (e) => {
-  if ((e.ctrlKey || e.metaKey) && e.key === 's') {
-    e.preventDefault();
-    if (doc) openMenu(true);
-  } // autosave has it covered: offer a download instead
-});
 
 document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => chooseMode(b.dataset.mode)));
 
@@ -654,10 +474,6 @@ window.addEventListener('beforeunload', (e) => {
 });
 
 // ---- access: a locked document is read-only until its password is entered ----
-const gear = $('#gear'),
-  menu = $('#menu'),
-  dl = $('#dl'),
-  dlBtn = dl.querySelector(':scope > button');
 const secBtn = $('#secBtn'),
   lockBtn = $('#lock');
 
@@ -700,216 +516,10 @@ async function unlockEdit() {
   if (dirty && doc.canEdit) schedule();
 }
 
-// ---- settings menu (gear): Insert image, Download > Markdown / HTML, Edit history, Document security, theme, Delete ----
-const subOpen = (open) => {
-  dl.classList.toggle('open', open);
-  dlBtn.setAttribute('aria-expanded', String(open));
-};
-const menuItems = () => [...menu.querySelectorAll('[role=menuitem]')].filter((x) => x.offsetParent); // those showing
-function openMenu(withDownload = false) {
-  menu.hidden = false;
-  gear.setAttribute('aria-expanded', 'true');
-  subOpen(withDownload);
-  (withDownload ? dl.querySelector('.sub button') : menuItems()[0])?.focus();
-}
-function closeMenu() {
-  menu.hidden = true;
-  subOpen(false);
-  gear.setAttribute('aria-expanded', 'false');
-}
-gear.addEventListener('click', () => (menu.hidden ? openMenu() : closeMenu()));
-dlBtn.addEventListener('click', () => subOpen(canHover.matches || !dl.classList.contains('open'))); // mouse: hovering already opened it, so a click keeps it open; touch: toggle
-dl.addEventListener('mouseenter', () => {
-  if (canHover.matches) subOpen(true);
-});
-dl.addEventListener('mouseleave', () => {
-  if (canHover.matches) subOpen(false);
-});
-document.addEventListener('pointerdown', (e) => {
-  if (!menu.hidden && !e.target.closest('.menuwrap')) closeMenu();
-});
-menu.addEventListener('keydown', (e) => {
-  const items = menuItems(),
-    i = items.indexOf(document.activeElement);
-  if (e.key === 'Escape') {
-    closeMenu();
-    gear.focus();
-  } else if (e.key === 'ArrowDown') {
-    e.preventDefault();
-    items[(i + 1) % items.length].focus();
-  } else if (e.key === 'ArrowUp') {
-    e.preventDefault();
-    items[(i - 1 + items.length) % items.length].focus();
-  } else if (e.key === 'ArrowRight' && document.activeElement === dlBtn) {
-    subOpen(true);
-    dl.querySelector('.sub button').focus();
-  } else if (e.key === 'ArrowLeft' && dl.contains(document.activeElement) && document.activeElement !== dlBtn) {
-    subOpen(false);
-    dlBtn.focus();
-  }
-});
-
-menu.addEventListener('click', (e) => {
-  if (e.target.closest('[data-theme-toggle]')) closeMenu();
-}); // theme flips, menu closes
-
-// ---- downloads: built in the browser from what is on screen ----
-function exportCss() {
-  // the preview's own rules from app.css, so an export looks like the page
-  const rules = [...$('link[rel=stylesheet]').sheet.cssRules];
-  const vars = (selector) => rules.find((r) => r.selectorText === selector).style.cssText;
-  return `:root{${vars(':root')}}
-@media (prefers-color-scheme:dark){:root{${vars(':root[data-theme="dark"]')}}}
-body{margin:0;background:var(--bg);color:var(--ink)}
-a{color:var(--accent)}
-${rules
-  .filter((r) => r.selectorText?.startsWith('.prose'))
-  .map((r) => r.cssText)
-  .join('\n')}
-.prose{max-width:60rem;padding:2rem 1.25rem 4rem}`;
-}
-const escapeHtml = (t) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-
-function exportHtml() {
-  if (renderTimer) render(); // include the last few keystrokes
-  const clone = out.cloneNode(true);
-  clone.querySelectorAll('[data-line], [data-end]').forEach((e) => {
-    e.removeAttribute('data-line');
-    e.removeAttribute('data-end');
-  });
-  clone
-    .querySelectorAll('a[href^="/"]:not([href^="//"])')
-    .forEach((a) => a.setAttribute('href', location.origin + a.getAttribute('href'))); // links keep working offline
-  clone
-    .querySelectorAll('img[src^="/"]:not([src^="//"])')
-    .forEach((i) => i.setAttribute('src', location.origin + i.getAttribute('src')));
-  return `<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(nameEl.value || id)}</title><style>${exportCss()}</style></head><body><main class="prose">${clone.innerHTML}</main></body></html>\n`;
-}
-
-function download(kind) {
-  const base = (nameEl.value.trim() || id).replace(/[\\/:*?"<>|\r\n]+/g, '-').slice(0, 80);
-  const [text, type] =
-    kind === 'md' ? [editor.value, 'text/markdown;charset=utf-8'] : [exportHtml(), 'text/html;charset=utf-8'];
-  const a = el('a', { href: URL.createObjectURL(new Blob([text], { type })), download: `${base}.${kind}` });
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-}
-menu.querySelectorAll('[data-dl]').forEach((b) =>
-  b.addEventListener('click', () => {
-    closeMenu();
-    download(b.dataset.dl);
-  }),
-);
-
-// ---- document security: a password for this document (gear menu > Document security) ----
-const secDlg = $('#secDlg'),
-  secForm = $('#secForm'),
-  secPw = $('#secPw'),
-  secErr = $('#secErr'),
-  secState = $('#secState'),
-  secRemove = $('#secRemove');
-
-async function openSecurity() {
-  closeMenu();
-  if (!doc.canSecurity) {
-    // asking first beats filling in a form that then gets refused
-    if (!(await askPassword())) return;
-    await refreshAccess();
-    if (!doc.canSecurity) {
-      toast("That password doesn't allow changing security settings.");
-      return;
-    }
-  }
-  secPw.value = '';
-  secErr.textContent = '';
-  secState.textContent = doc.lock
-    ? `A password is set. It protects ${doc.lock === 'view' ? 'viewing and editing' : 'editing'}.`
-    : 'No password is set: anyone with the link can edit.';
-  secPw.placeholder = doc.lock ? 'New password (leave empty to keep)' : 'Password (4 or more characters)';
-  secForm.elements.lock.value = doc.lock || 'edit';
-  secRemove.hidden = !doc.lock;
-  secDlg.showModal();
-  secPw.focus();
-}
-
-async function submitSecurity(body) {
-  secErr.textContent = '';
-  const r = await api(`/api/docs/${id}/security`, json('PUT', body));
-  const d = await r.json();
-  if (!r.ok) {
-    secErr.textContent = d.error;
-    return;
-  }
-  if (d.token) DnAuth.setDoc(id, d.token); // whoever sets the password stays unlocked
-  Object.assign(doc, {
-    rev: d.rev,
-    lock: d.lock,
-    canEdit: d.canEdit,
-    canSecurity: d.canSecurity,
-    canDelete: d.canDelete,
-  });
-  applyAccess();
-  secDlg.close();
-  toast(d.lock ? 'Password saved.' : 'Password removed.');
-}
-secForm.addEventListener('submit', (e) => {
-  e.preventDefault();
-  const body = { lock: secForm.elements.lock.value };
-  if (secPw.value) body.password = secPw.value;
-  submitSecurity(body);
-});
-secPw.addEventListener('input', () => {
-  secErr.textContent = '';
-});
-secRemove.addEventListener('click', () => submitSecurity({ remove: true }));
-$('#secCancel').addEventListener('click', () => secDlg.close());
-secBtn.addEventListener('click', openSecurity);
-lockBtn.addEventListener('click', () => (doc.canEdit ? openSecurity() : unlockEdit()));
-
-// ---- delete (gear menu) ----
-const delDlg = $('#delDlg'),
-  delErr = $('#delErr');
-
-async function openDelete() {
-  closeMenu();
-  if (!doc.canDelete) {
-    if (!(await askPassword())) return;
-    await refreshAccess();
-    if (!doc.canDelete) {
-      toast("That password doesn't allow deleting this document.");
-      return;
-    }
-  }
-  delErr.textContent = '';
-  $('#delText').textContent =
-    `“${nameEl.value || id}” will be deleted. The master password can bring it back for 30 days.`;
-  delDlg.showModal();
-}
-$('#delForm').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  delErr.textContent = '';
-  const r = await api(`/api/docs/${id}`, { method: 'DELETE' });
-  if (!r.ok) {
-    delErr.textContent = (await r.json()).error;
-    return;
-  }
-  clearTimeout(timer);
-  dirty = false;
-  doc = null; // nothing left to save, here or in the reading position
-  try {
-    localStorage.removeItem(posKey());
-  } catch {}
-  location.replace('/'); // so that Back does not return to a deleted document
-});
-$('#delCancel').addEventListener('click', () => delDlg.close());
-$('#delBtn').addEventListener('click', openDelete);
-
-(async () => {
-  try {
-    cfg = { ...cfg, ...(await (await fetch('/api/config')).json()) };
-  } catch {}
+// once the other scripts are there
+addEventListener('DOMContentLoaded', async () => {
+  const r = await api('/api/config', {}, false);
+  if (r.ok) cfg = { ...cfg, ...(await r.json()) };
   firstMode();
   await load(true);
-})();
+});
