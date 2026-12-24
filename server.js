@@ -10,9 +10,8 @@ const PORT = process.env.PORT || 3000;
 // e.g. FRAME_ANCESTORS="https://mysite.com https://other.com"; unset = any site may embed.
 const FRAME_ANCESTORS = process.env.FRAME_ANCESTORS;
 
-let config;
-try { config = loadConfig(); } catch (e) { console.error(e.message); process.exit(1); }
-const S = config.security;
+let S;
+try { S = loadConfig().security; } catch (e) { console.error(e.message); process.exit(1); }
 const auth = createAuth({ dataDir: store.DIR, master: S.master_password });
 
 const app = express();
@@ -41,24 +40,28 @@ const can = {
   create: (req) => !S.ask_password_for_creating_docs || isMaster(req),
   view: (req, rec) => !(hasDocPw(rec) && rec.lock === 'view') || isMaster(req) || docGrant(req, rec),
   edit: (req, rec) => isMaster(req) || (hasDocPw(rec) ? docGrant(req, rec) : !S.ask_password_for_editing_docs),
-  security(req, rec) {
-    if (isMaster(req)) return true;
-    if (hasDocPw(rec)) return S.ask_password_for_editing_document_security ? docGrant(req, rec) : can.edit(req, rec);
-    return S.ask_password_for_editing_document_security && hasMaster ? false : can.edit(req, rec);
-  },
+  // whoever may edit, except that a document's first password can be reserved for the master password
+  security: (req, rec) => can.edit(req, rec)
+    && (isMaster(req) || hasDocPw(rec) || !hasMaster || !S.ask_password_for_editing_document_security),
+};
+const DENIED = {
+  list: 'The document list needs the master password.',
+  create: 'A password is needed to create documents.',
+  view: 'This document is locked.',
+  edit: 'A password is needed to edit.',
+  security: 'A password is needed to change security settings.',
 };
 // 401 tells the page which password to ask for: the document's own, or the master password
 function deny(res, rec, what) {
   const needs = rec && hasDocPw(rec) ? 'doc' : 'master';
-  const msg = { list: 'The document list needs the master password.', create: 'A password is needed to create documents.', view: 'This document is locked.', edit: 'A password is needed to edit.', security: 'A password is needed to change security settings.' }[what];
-  return res.status(401).json({ error: msg, needs, id: rec?.id, what });
+  return res.status(401).json({ error: DENIED[what], needs, id: rec?.id, what });
 }
 
 const hide = ({ pw, ...rest }) => rest; // never send password hashes out
 const pub = (rec, req) => ({ ...hide(rec), lock: hasDocPw(rec) ? rec.lock : null, canEdit: can.edit(req, rec), canSecurity: can.security(req, rec) });
 
 const wrap = (fn) => (req, res) => fn(req, res).catch((e) => {
-  if (e instanceof store.StoreError) return res.status(e.status).json({ error: e.message, ...e.extra });
+  if (e instanceof store.StoreError) return res.status(e.status).json({ error: e.message });
   console.error(e); res.status(500).json({ error: 'Server error' });
 });
 
@@ -85,8 +88,8 @@ app.post('/api/auth', wrap(async (req, res) => {
 // Without one it is open to everyone, minus documents locked for viewing.
 app.get('/api/docs', wrap(async (req, res) => {
   if (hasMaster && !isMaster(req)) return deny(res, null, 'list');
-  const docs = (await store.list()).filter((d) => !(S.document_specific_security && d.lock === 'view') || isMaster(req));
-  res.json(docs.map((d) => ({ ...d, lock: S.document_specific_security ? d.lock : null })));
+  const docs = (await store.list()).map((d) => (S.document_specific_security ? d : { ...d, lock: null }));
+  res.json(docs.filter((d) => d.lock !== 'view' || isMaster(req)));
 }));
 
 app.post('/api/docs', wrap(async (req, res) => {
@@ -103,17 +106,16 @@ app.get('/api/docs/:id', wrap(async (req, res) => {
 app.put('/api/docs/:id', wrap(async (req, res) => {
   const rec = await store.get(req.params.id);
   if (!can.edit(req, rec)) return deny(res, rec, 'edit');
-  res.json(pub(await store.save(req.params.id, req.body || {}), req));
+  res.json(pub(await store.save(rec.id, req.body || {}), req));
 }));
 
 app.post('/api/docs/:id/rename', wrap(async (req, res) => {
   const rec = await store.get(req.params.id);
   if (!can.edit(req, rec)) return deny(res, rec, 'edit');
-  const next = await store.rename(req.params.id, (req.body || {}).id);
-  // a document-password token is bound to the id, so carry the caller's grant over to the new id
-  const moved = { grants: { master: req.grants.master, docs: { ...req.grants.docs, [next.id]: req.grants.docs[rec.id] } } };
-  const out = pub(next, moved);
-  if (hasDocPw(next) && docGrant(req, rec)) out.token = auth.docToken(next.id, next.pw);
+  const next = await store.rename(rec.id, (req.body || {}).id);
+  // tokens are bound to the id: judge the caller by the old one, then hand out a token for the new one
+  const out = { ...pub({ ...next, id: rec.id }, req), id: next.id };
+  if (docGrant(req, rec)) out.token = auth.docToken(next.id, rec.pw);
   res.json(out);
 }));
 

@@ -1,7 +1,7 @@
 const embed = new URLSearchParams(location.search).has('embed'); // the only query param there is
+document.documentElement.classList.toggle('embed', embed);
 let id = location.pathname.replace(/^\/+|\/+$/g, '');
 const pageUrl = (frag = '') => `/${id}${embed ? '?embed' : ''}${frag ? `#${frag}` : ''}`;
-const $ = (s) => document.querySelector(s);
 const nameEl = $('#name'), slugEl = $('#slug'), out = $('#out'), notice = $('#notice'), noticeText = $('#noticeText'), noticeActions = $('#noticeActions');
 const toc = $('#toc'), preview = $('#preview');
 const editor = DnDEditor.create({ parent: $('#editor'), placeholder: 'Write markdown here', onChange: () => { render(); schedule(); } });
@@ -22,6 +22,7 @@ if (embed) { // links leave the iframe, except in-page #anchors
 }
 
 let doc, dirty = false, saving = false, timer, cfg = { documentSecurity: false };
+let anchors = []; // the preview's blocks that know their source lines, in document order
 
 // ---- one notice bar under the toolbar; the most important message wins: conflict > locked > toast ----
 const banners = {};
@@ -31,7 +32,7 @@ function setBanner(kind, text, actions = []) {
   notice.hidden = !k || embed;
   if (!k) return;
   noticeText.textContent = banners[k].text;
-  noticeActions.replaceChildren(...banners[k].actions.map((a) => Object.assign(document.createElement('button'), { textContent: a.label, onclick: a.fn })));
+  noticeActions.replaceChildren(...banners[k].actions.map((a) => el('button', { textContent: a.label, onclick: a.fn })));
 }
 let toastT;
 function toast(text) {
@@ -41,7 +42,6 @@ function toast(text) {
 
 // requests carry the saved passwords' tokens; a 401 pops up the password dialog (prompt = false: stay quiet)
 const api = (path, init, prompt = true) => DnAuth.api(path, init, { docId: id, prompt });
-const json = (method, body) => ({ method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 
 // ---- storage (reading positions); never throws ----
 const store = {
@@ -53,7 +53,7 @@ const posKey = () => `dndocs:pos:${id}`;
 // ---- chapters: heading ids, a rail of pills, and a pop-out Table of Contents panel (like HackMD) ----
 const canHover = matchMedia('(hover: hover)'), wide = matchMedia('(min-width: 761px)');
 const rail = $('.rail'), panel = $('.panel'), list = $('.list'), pinBtn = $('.pin'), pane = preview.parentElement;
-const pad = document.createElement('div'); // spacer so even the last chapter can scroll to the top
+const pad = el('div'); // spacer so even the last chapter can scroll to the top
 preview.append(pad);
 let heads = [], tocSig = '', lastCur = null;
 let isOpen = false, overPanel = false, openT, closeT, pinned = !!store.get('dndocs:toc-pin');
@@ -76,10 +76,9 @@ function indexHeadings() {
       while (stack.length && stack[stack.length - 1] >= lvl) stack.pop();
       const hid = h.id, d = Math.min(3, stack.length); stack.push(lvl);
       const go = (e) => { e.preventDefault(); jump(hid); if (!canHover.matches) setOpen(false); };
-      const pill = Object.assign(document.createElement('a'), { href: `#${hid}`, className: `d${d}`, tabIndex: -1, onclick: go });
-      pill.dataset.h = hid; pill.setAttribute('aria-hidden', 'true'); pill.append(document.createElement('i'));
-      const row = Object.assign(document.createElement('a'), { href: `#${hid}`, className: 'row', title: h.textContent, textContent: h.textContent, onclick: go });
-      row.dataset.h = hid; row.style.setProperty('--d', d);
+      const pill = el('a', { href: `#${hid}`, className: `d${d}`, tabIndex: -1, ariaHidden: 'true', onclick: go }, el('i'));
+      const row = el('a', { href: `#${hid}`, className: 'row', title: h.textContent, textContent: h.textContent, onclick: go });
+      pill.dataset.h = row.dataset.h = hid; row.style.setProperty('--d', d);
       rail.append(pill); list.append(row);
     }
     toc.hidden = !heads.length;
@@ -207,10 +206,9 @@ addEventListener('pagehide', savePos);
 // ---- rendering, modes, loading ----
 const render = () => { out.innerHTML = md.render(editor.value); anchors = [...out.querySelectorAll('[data-line]')]; indexHeadings(); };
 
-function setMode(mode, persist = false) {
-  document.body.className = `mode-${mode}${embed ? ' embed' : ''}`;
+function setMode(mode) {
+  document.body.className = `mode-${mode}`;
   document.querySelectorAll('[data-mode]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)));
-  if (persist) store.set('dndocs:mode', mode); // remembered per browser, not in the URL
   fitPad();
 }
 
@@ -229,31 +227,23 @@ async function load(first = false) {
   if (first) { fitPad(); restore(); alignEditor(); settle(); }
 }
 
+function showScreen(message, ...actions) { // replaces the whole editor
+  document.body.className = '';
+  document.body.replaceChildren(el('div', { className: 'page' }, el('p', { textContent: message }), ...actions));
+}
+
 function lockedScreen() { // no permission to even read it
-  document.body.className = embed ? 'embed' : '';
-  document.body.replaceChildren();
-  const box = Object.assign(document.createElement('div'), { className: 'page' });
-  box.append(Object.assign(document.createElement('p'), { textContent: 'This document is locked.' }));
-  const b = Object.assign(document.createElement('button'), { textContent: 'Enter password' });
-  b.onclick = async () => { if (await DnAuth.unlock({ needs: 'doc', id })) location.reload(); };
-  box.append(b);
-  document.body.append(box);
+  const unlock = async () => { if (await DnAuth.unlock({ needs: 'doc', id })) location.reload(); };
+  showScreen('This document is locked.', el('button', { textContent: 'Enter password', onclick: unlock }));
 }
 
 function missing() {
-  document.body.className = embed ? 'embed' : '';
-  document.body.replaceChildren();
-  const box = Object.assign(document.createElement('div'), { className: 'page' });
-  box.append(Object.assign(document.createElement('p'), { textContent: `There is no doc at /${id}.` }));
-  if (!embed) {
-    const b = Object.assign(document.createElement('button'), { textContent: `Create /${id}` });
-    b.onclick = async () => {
-      const r = await api('/api/docs', json('POST', { id, name: id }));
-      r.ok ? location.reload() : (box.append(Object.assign(document.createElement('p'), { className: 'error', textContent: (await r.json()).error })));
-    };
-    box.append(b);
-  }
-  document.body.append(box);
+  const create = async () => {
+    const r = await api('/api/docs', json('POST', { id, name: id }));
+    if (r.ok) location.reload();
+    else $('.page').append(el('p', { className: 'error', textContent: (await r.json()).error }));
+  };
+  showScreen(`There is no doc at /${id}.`, ...(embed ? [] : [el('button', { textContent: `Create /${id}`, onclick: create })]));
 }
 
 // ---- saving: autosave shortly after you stop typing ----
@@ -281,26 +271,33 @@ nameEl.addEventListener('input', schedule);
 document.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); if (doc) openMenu(true); } // autosave has it covered: offer a download instead
 });
+
 // ---- split view: scroll sync by TEXT position, not pixels ----
 // Every rendered block knows its source lines, so both panes stay on the same text even though
 // the fonts, widths and line wrapping differ. `driver` stops the two panes echoing each other.
-let anchors = [];
 const aTop = (el) => el.getBoundingClientRect().top - preview.getBoundingClientRect().top + preview.scrollTop;
 
+const clamp01 = (x) => Math.min(1, Math.max(0, x));
+
+function lastAnchor(test) { // binary search: the last block for which test() holds
+  let lo = 0, hi = anchors.length;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (test(anchors[m])) lo = m + 1; else hi = m; }
+  return anchors[lo - 1];
+}
+const linesOf = (el) => { const start = +el.dataset.line; return { start, count: Math.max(1, el.dataset.end - start) }; };
+
 function previewTopForLine(line) { // source line (fractional) -> where that text sits in the preview
-  let lo = 0, hi = anchors.length - 1, at = -1;
-  while (lo <= hi) { const m = (lo + hi) >> 1; if (+anchors[m].dataset.line <= line) { at = m; lo = m + 1; } else hi = m - 1; }
-  if (at < 0) return 0;
-  const el = anchors[at], s = +el.dataset.line, e = +el.dataset.end;
-  return aTop(el) + Math.min(1, Math.max(0, (line - s) / Math.max(1, e - s))) * el.getBoundingClientRect().height;
+  const el = lastAnchor((a) => +a.dataset.line <= line);
+  if (!el) return 0;
+  const { start, count } = linesOf(el);
+  return aTop(el) + clamp01((line - start) / count) * el.getBoundingClientRect().height;
 }
 
 function lineForPreviewTop(top) { // preview scroll position -> the source line (fractional) shown there
-  let lo = 0, hi = anchors.length - 1, at = -1;
-  while (lo <= hi) { const m = (lo + hi) >> 1; if (aTop(anchors[m]) <= top + 1) { at = m; lo = m + 1; } else hi = m - 1; }
-  if (at < 0) return 0;
-  const el = anchors[at], s = +el.dataset.line, e = +el.dataset.end;
-  return s + Math.min(1, Math.max(0, (top - aTop(el)) / (el.getBoundingClientRect().height || 1))) * Math.max(1, e - s);
+  const el = lastAnchor((a) => aTop(a) <= top + 1);
+  if (!el) return 0;
+  const { start, count } = linesOf(el);
+  return start + clamp01((top - aTop(el)) / (el.getBoundingClientRect().height || 1)) * count;
 }
 
 let driver = null, driverTimer;
@@ -318,7 +315,10 @@ function sync(from) {
 }
 eScroll.addEventListener('scroll', () => sync('editor'), { passive: true });
 preview.addEventListener('scroll', () => sync('preview'), { passive: true });
-document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode, true)));
+document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => {
+  setMode(b.dataset.mode);
+  store.set('dndocs:mode', b.dataset.mode); // remembered per browser, not in the URL
+}));
 
 // ---- id (url) changes ----
 slugEl.addEventListener('input', () => { slugEl.value = slugEl.value.toLowerCase().replace(/[^a-z0-9-]/g, '-'); });
@@ -360,51 +360,48 @@ async function refreshAccess() { // after (un)locking: pick up what I may do now
   if (dirty) { Object.assign(doc, { canEdit: d.canEdit, canSecurity: d.canSecurity, lock: d.lock }); applyAccess(); } else show(d);
 }
 
+const askPassword = () => DnAuth.unlock({ needs: doc.lock ? 'doc' : 'master', id });
 async function unlockEdit() {
-  if (!(await DnAuth.unlock({ needs: doc.lock ? 'doc' : 'master', id }))) return;
+  if (!(await askPassword())) return;
   await refreshAccess();
   if (dirty && doc.canEdit) schedule();
 }
 
-// ---- settings menu (gear): Download > Markdown / HTML, Document security, All documents ----
+// ---- settings menu (gear): Download > Markdown / HTML, Document security, theme ----
+const subOpen = (open) => { dl.classList.toggle('open', open); dlBtn.setAttribute('aria-expanded', String(open)); };
 function openMenu(withDownload = false) {
   menu.hidden = false; gear.setAttribute('aria-expanded', 'true');
-  dl.classList.toggle('open', withDownload); dlBtn.setAttribute('aria-expanded', String(withDownload));
+  subOpen(withDownload);
   (withDownload ? dl.querySelector('.sub button') : menu.querySelector('[role=menuitem]:not([hidden])'))?.focus();
 }
-function closeMenu() { menu.hidden = true; dl.classList.remove('open'); gear.setAttribute('aria-expanded', 'false'); }
+function closeMenu() { menu.hidden = true; subOpen(false); gear.setAttribute('aria-expanded', 'false'); }
 gear.addEventListener('click', () => (menu.hidden ? openMenu() : closeMenu()));
-dlBtn.addEventListener('click', () => { // mouse: hovering already opened it, so a click keeps it open; touch: toggle
-  const open = canHover.matches ? true : !dl.classList.contains('open');
-  dl.classList.toggle('open', open); dlBtn.setAttribute('aria-expanded', String(open));
-});
-dl.addEventListener('mouseenter', () => { if (canHover.matches) dl.classList.add('open'); });
-dl.addEventListener('mouseleave', () => { if (canHover.matches) dl.classList.remove('open'); });
+dlBtn.addEventListener('click', () => subOpen(canHover.matches || !dl.classList.contains('open'))); // mouse: hovering already opened it, so a click keeps it open; touch: toggle
+dl.addEventListener('mouseenter', () => { if (canHover.matches) subOpen(true); });
+dl.addEventListener('mouseleave', () => { if (canHover.matches) subOpen(false); });
 document.addEventListener('pointerdown', (e) => { if (!menu.hidden && !e.target.closest('.menuwrap')) closeMenu(); });
 menu.addEventListener('keydown', (e) => {
   const items = [...menu.querySelectorAll('[role=menuitem]')].filter((x) => x.offsetParent), i = items.indexOf(document.activeElement);
   if (e.key === 'Escape') { closeMenu(); gear.focus(); }
   else if (e.key === 'ArrowDown') { e.preventDefault(); items[(i + 1) % items.length].focus(); }
   else if (e.key === 'ArrowUp') { e.preventDefault(); items[(i - 1 + items.length) % items.length].focus(); }
-  else if (e.key === 'ArrowRight' && document.activeElement === dlBtn) { dl.classList.add('open'); dl.querySelector('.sub button').focus(); }
-  else if (e.key === 'ArrowLeft' && dl.contains(document.activeElement) && document.activeElement !== dlBtn) { dl.classList.remove('open'); dlBtn.focus(); }
+  else if (e.key === 'ArrowRight' && document.activeElement === dlBtn) { subOpen(true); dl.querySelector('.sub button').focus(); }
+  else if (e.key === 'ArrowLeft' && dl.contains(document.activeElement) && document.activeElement !== dlBtn) { subOpen(false); dlBtn.focus(); }
 });
 
 menu.addEventListener('click', (e) => { if (e.target.closest('[data-theme-toggle]')) closeMenu(); }); // theme flips, menu closes
 
 // ---- downloads: built in the browser from what is on screen ----
-const EXPORT_CSS = `:root{color-scheme:light dark;--ink:#1b2230;--bg:#fff;--muted:#667085;--line:#dde1e8;--accent:#17696f;--code:#eceff4}
-@media (prefers-color-scheme:dark){:root{--ink:#e5e6ea;--bg:#2d2e33;--muted:#9b9ca6;--line:#3c3d44;--accent:#66c2c8;--code:#35363c}}
+function exportCss() { // the preview's own rules from app.css, so an export looks like the page
+  const rules = [...$('link[rel=stylesheet]').sheet.cssRules];
+  const vars = (selector) => rules.find((r) => r.selectorText === selector).style.cssText;
+  return `:root{${vars(':root')}}
+@media (prefers-color-scheme:dark){:root{${vars(':root[data-theme="dark"]')}}}
 body{margin:0;background:var(--bg);color:var(--ink)}
-.prose{max-width:60rem;margin:0 auto;padding:2rem 1.25rem 4rem;font:17px/1.7 Charter,'Iowan Old Style','Palatino Linotype',Georgia,serif;overflow-wrap:break-word}
-.prose>:first-child{margin-top:0}.prose :is(h1,h2,h3,h4){line-height:1.25;margin:1.8em 0 .5em}
-.prose h1{font-size:1.9em}.prose h2{font-size:1.45em;border-bottom:1px solid var(--line);padding-bottom:.2em}.prose h3{font-size:1.2em}
-.prose a{color:var(--accent)}.prose img{max-width:100%;height:auto}
-.prose blockquote{margin:1em 0;padding:.1em 1em;border-left:3px solid var(--accent);color:var(--muted)}
-.prose code{background:var(--code);border-radius:4px;padding:.1em .35em;font:.85em ui-monospace,Menlo,Consolas,monospace}
-.prose pre{background:var(--code);border-radius:8px;padding:.9rem 1rem;overflow-x:auto}.prose pre code{background:none;padding:0}
-.prose table{border-collapse:collapse;display:block;overflow-x:auto;max-width:100%}.prose th,.prose td{border:1px solid var(--line);padding:.35em .7em}.prose th{background:var(--code)}
-.prose hr{border:0;border-top:1px solid var(--line);margin:2em 0}.prose .task-list-item{list-style:none}.prose .task-list-item input{margin:0 .5em 0 -1.4em}`;
+a{color:var(--accent)}
+${rules.filter((r) => r.selectorText?.startsWith('.prose')).map((r) => r.cssText).join('\n')}
+.prose{max-width:60rem;padding:2rem 1.25rem 4rem}`;
+}
 const escapeHtml = (t) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
 function exportHtml() {
@@ -412,13 +409,13 @@ function exportHtml() {
   clone.querySelectorAll('[data-line], [data-end]').forEach((e) => { e.removeAttribute('data-line'); e.removeAttribute('data-end'); });
   clone.querySelectorAll('a[href^="/"]:not([href^="//"])').forEach((a) => a.setAttribute('href', location.origin + a.getAttribute('href'))); // links keep working offline
   clone.querySelectorAll('img[src^="/"]:not([src^="//"])').forEach((i) => i.setAttribute('src', location.origin + i.getAttribute('src')));
-  return `<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(nameEl.value || id)}</title><style>${EXPORT_CSS}</style></head><body><main class="prose">${clone.innerHTML}</main></body></html>\n`;
+  return `<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(nameEl.value || id)}</title><style>${exportCss()}</style></head><body><main class="prose">${clone.innerHTML}</main></body></html>\n`;
 }
 
 function download(kind) {
   const base = (nameEl.value.trim() || id).replace(/[\\/:*?"<>|\r\n]+/g, '-').slice(0, 80);
   const [text, type] = kind === 'md' ? [editor.value, 'text/markdown;charset=utf-8'] : [exportHtml(), 'text/html;charset=utf-8'];
-  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([text], { type })), download: `${base}.${kind}` });
+  const a = el('a', { href: URL.createObjectURL(new Blob([text], { type })), download: `${base}.${kind}` });
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
@@ -430,7 +427,7 @@ const secDlg = $('#secDlg'), secForm = $('#secForm'), secPw = $('#secPw'), secEr
 async function openSecurity() {
   closeMenu();
   if (!doc.canSecurity) { // asking first beats filling in a form that then gets refused
-    if (!(await DnAuth.unlock({ needs: doc.lock ? 'doc' : 'master', id }))) return;
+    if (!(await askPassword())) return;
     await refreshAccess();
     if (!doc.canSecurity) { toast("That password doesn't allow changing security settings."); return; }
   }

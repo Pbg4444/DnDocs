@@ -15,8 +15,7 @@
 
   let dlg, pending = null;
   function build() {
-    dlg = document.createElement('dialog');
-    dlg.className = 'dlg';
+    dlg = el('dialog', { className: 'dlg' });
     dlg.innerHTML = '<form><h2>Password required</h2><p class="muted"></p><input type="password" autocomplete="current-password" aria-label="Password" required><p class="error" role="alert"></p><div class="actions"><span class="grow"></span><button type="button" class="cancel">Cancel</button><button type="submit" class="primary">Unlock</button></div></form>';
     document.body.append(dlg);
   }
@@ -35,7 +34,7 @@
       dlg.oncancel = (e) => { e.preventDefault(); finish(false); };
       form.onsubmit = async (e) => {
         e.preventDefault(); err.textContent = '';
-        const r = await fetch('/api/auth', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: input.value, id }) });
+        const r = await fetch('/api/auth', json('POST', { password: input.value, id }));
         const b = await r.json().catch(() => ({}));
         if (!r.ok) { err.textContent = b.error || 'Wrong password.'; input.select(); return; }
         if (b.kind === 'master') tokens.master = b.token; else tokens.docs[b.id] = b.token;
@@ -55,5 +54,11 @@
     return r;
   }
 
-  window.DnAuth = { api, unlock, hasMaster: () => !!tokens.master, forgetMaster() { tokens.master = null; persist(); }, setDoc(docId, token) { tokens.docs[docId] = token; persist(); } };
+  window.DnAuth = {
+    api,
+    unlock,
+    hasMaster: () => !!tokens.master,
+    forgetMaster() { tokens.master = null; persist(); },
+    setDoc(docId, token) { tokens.docs[docId] = token; persist(); },
+  };
 })();
