@@ -5,7 +5,7 @@ import globals from 'globals';
 const names = (list) => Object.fromEntries(list.split(' ').map((n) => [n, 'readonly']));
 const common = names('$ el json');
 const page = { ...common, ...names('DnAuth') };
-const doc = names('api askPassword cfg closeMenu dirty doc editor id nameEl save show toast unlockEdit');
+const doc = names('api askPassword cfg closeMenu dirty doc editor id nameEl save setBanner show toast unlockEdit');
 const browser = (file, extra = {}) => ({
   files: [`public/assets/${file}.js`],
   languageOptions: { sourceType: 'script', globals: { ...globals.browser, ...extra } },
@@ -29,6 +29,7 @@ export default [
   browser('theme'),
   browser('auth', common),
   browser('home', page),
-  browser('doc', { ...page, DnDEditor: 'readonly' }),
+  browser('doc', { ...page, DnDEditor: 'readonly', addImages: 'readonly' }),
   browser('history', { ...page, ...doc, DnDEditor: 'readonly' }),
+  browser('images', { ...page, ...doc, DnDEditor: 'readonly' }),
 ];

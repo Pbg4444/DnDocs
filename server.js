@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import * as store from './lib/store.js';
 import * as history from './lib/history.js';
 import * as trash from './lib/trash.js';
+import * as images from './lib/images.js';
 import { DIR } from './lib/files.js';
 import { loadConfig } from './lib/config.js';
 import { createAuth } from './lib/auth.js';
@@ -48,6 +49,20 @@ app.use(express.json({ limit: '3mb' })); // a 1 MB document (the store's limit) 
 app.use('/vendor/markdown-it', express.static(path.join(root, 'node_modules/markdown-it/dist')));
 app.use('/vendor/task-lists', express.static(path.join(root, 'node_modules/markdown-it-task-lists/dist')));
 app.use('/assets', express.static(path.join(root, 'public/assets')));
+app.use(
+  '/i',
+  express.static(images.FOLDER, {
+    index: false,
+    redirect: false,
+    immutable: true,
+    maxAge: '365d',
+    setHeaders: (res, file) =>
+      res.set({
+        'Content-Type': images.TYPES[path.extname(file).slice(1)] || 'application/octet-stream',
+        'Content-Security-Policy': "default-src 'none'; sandbox",
+      }),
+  }),
+);
 
 // ---- who may do what ----
 // The master password opens everything. A document's own password (when document security is on)
@@ -101,6 +116,8 @@ const pub = (rec, req) => ({
   canDelete: can.delete(req, rec),
 });
 const newDocs = limiter(limits.new_docs_per_hour);
+const newImages = limiter(limits.images_per_hour);
+const MB = 1024 * 1024;
 const who = (req) => auth.sessionTag(req.get('x-session') || req.ip);
 
 const wrap = (fn) => async (req, res) => {
@@ -123,6 +140,7 @@ app.get('/health', (req, res) => res.send('ok'));
 app.get('/api/config', (req, res) =>
   res.json({
     documentSecurity: S.document_specific_security,
+    imageMb: limits.image_size_mb,
     hasMaster,
     canCreate: can.create(req),
     canList: can.list(req),
@@ -170,10 +188,11 @@ app.post(
   '/api/docs',
   wrap(async (req, res) => {
     if (!can.create(req)) return deny(res, null, 'create');
-    if (!isMaster(req) && !newDocs.take(req.ip))
+    const counts = !isMaster(req);
+    if (counts && !newDocs.take(req.ip))
       return res.status(429).json({ error: 'Too many new documents from here. Try again in an hour.' });
     const doc = await store.create(req.body || {}).catch((e) => {
-      newDocs.giveBack(req.ip); // only the ones that were made count
+      if (counts) newDocs.giveBack(req.ip); // only the ones that were made count
       throw e;
     });
     res.status(201).json(pub(doc, req));
@@ -273,6 +292,31 @@ app.post(
   }),
 );
 
+// the body is the picture itself
+const readImage = express.raw({ type: () => true, limit: limits.image_size_mb * MB });
+app.post(
+  '/api/docs/:id/images',
+  wrap(async (req, res) => {
+    const rec = await store.get(req.params.id);
+    const refuse = (status, error) => res.status(status).json({ error });
+    if (!limits.image_size_mb) return refuse(403, 'Adding images is turned off on this server.');
+    if (!can.edit(req, rec)) return deny(res, rec, 'edit');
+    const counts = !isMaster(req);
+    if (counts && !newImages.take(req.ip)) return refuse(429, 'Too many images from here. Try again in an hour.');
+    const failed = (status, error) => {
+      if (counts) newImages.giveBack(req.ip); // only the ones that were kept count
+      refuse(status, error);
+    };
+    const err = await new Promise((done) => readImage(req, res, done));
+    if (err?.type === 'entity.too.large') return failed(413, `Image too large (${limits.image_size_mb} MB max).`);
+    const type = !err && Buffer.isBuffer(req.body) && images.typeOf(req.body);
+    if (!type) return failed(400, 'Only PNG, JPEG, GIF, WebP and AVIF images can be added.');
+    if (limits.images_total_mb && (await images.space()) + req.body.length > limits.images_total_mb * MB)
+      return failed(507, 'There is no space left for images on this server.');
+    res.status(201).json({ url: `/i/${await images.add(req.body, type)}` });
+  }),
+);
+
 app.post(
   '/api/docs/:id/rename',
   wrap(async (req, res) => {
@@ -352,7 +396,7 @@ app.use((err, req, res, _next) => {
 
 const server = app.listen(PORT, () => console.log(`DnDocs on http://localhost:${server.address().port}`));
 
-const tidy = () => store.emptyOldTrash().catch(console.error);
+const tidy = () => store.tidy().catch(console.error);
 tidy();
 setInterval(tidy, 12 * 60 * 60e3).unref();
 

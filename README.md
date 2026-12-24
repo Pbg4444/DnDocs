@@ -22,7 +22,7 @@ Env: `PORT`, `DATA_DIR` (default `./data`), `CONFIG` (default `./config.yaml`), 
 
 ## Menu and downloads
 
-The gear (top left) opens the settings menu: **Download** (Markdown `.md`, or a self-contained `.html` with the styling inlined), **Edit history**, **Document security**, the **theme switch**, and **Delete document**. Ctrl/Cmd+S opens it with Download expanded; there is nothing to save by hand because edits autosave.
+The gear (top left) opens the settings menu: **Insert image**, **Download** (Markdown `.md`, or a self-contained `.html` with the styling inlined), **Edit history**, **Document security**, the **theme switch**, and **Delete document**. Ctrl/Cmd+S opens it with Download expanded; there is nothing to save by hand because edits autosave.
 
 ## Edit history
 
@@ -34,6 +34,15 @@ The gear (top left) opens the settings menu: **Download** (Markdown `.md`, or a 
 ## Editing together
 
 Open pages, embeds included, pick up changes within a few seconds, without losing the reader's place. When two people type at the same time, changes to different lines are merged. For changes to the same lines the page asks whether to load the latest version or overwrite it.
+
+## Images
+
+Paste an image, drop it into the editor, or use the gear menu > Insert image (phones offer the camera and the gallery there). Whoever can edit a document can add images to it.
+
+- PNG, JPEG, GIF, WebP and AVIF, up to 5 MB each. The limits are in `config.yaml`.
+- The browser makes photos smaller before uploading and removes what the camera stored in them, such as the location. Images sent straight to the API are kept as they are.
+- Images have long random names, but no password: whoever has the address of an image can open it, also when its document is locked.
+- An image is removed together with the last document that uses it, once that is deleted for good. One that is in no document, edit history or trash goes after 30 days.
 
 ## Deleting and renaming
 
@@ -63,7 +72,7 @@ Everything is optional; the defaults leave the site fully open, as before. Resta
 
 ## Notes
 
-- `data/` also holds `.trash` (deleted documents) and `.forwards` (old ids).
+- `data/` also holds `.images`, `.trash` (deleted documents) and `.forwards` (old ids).
 - Docs are `data/<id>.md` with a one-line front matter for the name, up to 1 MB each.
 - Autosave (800ms). Saves send the last-seen revision; if the file changed elsewhere you get Load latest / Overwrite.
 - Editor: CodeMirror 6 in markdown mode (syntax hints, no WYSIWYG). The bundle is prebuilt in `public/assets/editor.bundle.js`; to change it edit `src/editor.js` and run `npm run build`. `npm install --omit=dev` is enough to run the server.
