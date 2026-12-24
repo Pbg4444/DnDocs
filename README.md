@@ -37,7 +37,7 @@ Documents are kept in the `dndocs` volume. For your own settings, copy `config.d
 
 ## Menu and downloads
 
-The gear (top left) opens the settings menu: **Insert image**, **Download** (Markdown `.md`, or a self-contained `.html` with the styling inlined), **Edit history**, **Document security**, the **theme switch**, and **Delete document**. Ctrl/Cmd+S opens it with Download expanded; there is nothing to save by hand because edits autosave.
+The gear (top left) opens the settings menu: **Insert image** (in split and edit mode), **Download** (Markdown `.md`, or a self-contained `.html` with the styling inlined), **Edit history**, **Document security**, the **theme switch**, and **Delete document**. Ctrl/Cmd+S opens it with Download expanded; there is nothing to save by hand because edits autosave.
 
 ## Edit history
 
@@ -62,7 +62,7 @@ Open pages, embeds included, pick up changes within a few seconds, without losin
 
 ## Images
 
-Paste an image, drop it into the editor, or use the gear menu > Insert image (phones offer the camera and the gallery there). Whoever can edit a document can add images to it.
+Paste an image, drop it into the editor, or, in split and edit mode, use the gear menu > Insert image (phones offer the camera and the gallery there). Whoever can edit a document can add images to it.
 
 - PNG, JPEG, GIF, WebP, AVIF and SVG, up to 5 MB each. The limits are in `config.yaml`.
 - SVG files are kept as they are, but scripts in them do not run, neither in a document nor when the image is opened by its address.

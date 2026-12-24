@@ -1,4 +1,4 @@
-// Adding pictures: paste, drop, or "Insert image" in the gear menu (which is how phones do it).
+// Adding pictures: paste, drop, or "Insert image" in the gear menu (which is how phones do it; not in view mode).
 // Uses the page's state and helpers from doc.js.
 const imgInput = el('input', { type: 'file', accept: 'image/*', multiple: true });
 const MAX_SIDE = 2560;
@@ -69,8 +69,7 @@ $('#imgBtn').addEventListener('click', () => {
   imgInput.click();
 });
 imgInput.addEventListener('change', () => {
-  // at the cursor, or at the end while only the preview is showing
-  addImages([...imgInput.files], editor.scroller.clientHeight ? undefined : editor.value.length);
+  addImages([...imgInput.files]);
   imgInput.value = '';
 });
 

@@ -712,11 +712,12 @@ const subOpen = (open) => {
   dl.classList.toggle('open', open);
   dlBtn.setAttribute('aria-expanded', String(open));
 };
+const menuItems = () => [...menu.querySelectorAll('[role=menuitem]')].filter((x) => x.offsetParent); // those showing
 function openMenu(withDownload = false) {
   menu.hidden = false;
   gear.setAttribute('aria-expanded', 'true');
   subOpen(withDownload);
-  (withDownload ? dl.querySelector('.sub button') : menu.querySelector('[role=menuitem]:not([hidden])'))?.focus();
+  (withDownload ? dl.querySelector('.sub button') : menuItems()[0])?.focus();
 }
 function closeMenu() {
   menu.hidden = true;
@@ -735,7 +736,7 @@ document.addEventListener('pointerdown', (e) => {
   if (!menu.hidden && !e.target.closest('.menuwrap')) closeMenu();
 });
 menu.addEventListener('keydown', (e) => {
-  const items = [...menu.querySelectorAll('[role=menuitem]')].filter((x) => x.offsetParent),
+  const items = menuItems(),
     i = items.indexOf(document.activeElement);
   if (e.key === 'Escape') {
     closeMenu();
