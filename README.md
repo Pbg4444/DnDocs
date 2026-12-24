@@ -4,7 +4,7 @@ Anonymous markdown pad: one doc per URL (`/<id>`), plain-text editor, split/view
 
     npm ci && npm start        # http://localhost:3000
 
-Env: `PORT`, `DATA_DIR` (default `./data`), `CONFIG` (default `./config.yaml`), `TRUST_PROXY`, `FRAME_ANCESTORS` (space-separated origins allowed to embed; unset = anyone).
+Env: `PORT`, `DATA_DIR` (default `./data`), `CONFIG` (default `./config.yaml`), `MASTER_PASSWORD` (instead of writing it in the config file), `TRUST_PROXY`, `FRAME_ANCESTORS` (space-separated origins allowed to embed; unset = anyone).
 
 ## URLs
 
@@ -58,7 +58,8 @@ Everything is optional; the defaults leave the site fully open, as before. Resta
 - Autosave (800ms). Saves send the last-seen revision; if the file changed elsewhere you get Load latest / Overwrite.
 - Editor: CodeMirror 6 in markdown mode (syntax hints, no WYSIWYG). The bundle is prebuilt in `public/assets/editor.bundle.js`; to change it edit `src/editor.js` and run `npm run build`. `npm install --omit=dev` is enough to run the server.
 - Rendering: markdown-it (CommonMark + GFM tables, strikethrough, task lists), with single newlines as line breaks (like HackMD). Raw HTML is disabled.
-- No accounts, and only wrong passwords are rate limited: put a reverse proxy with a rate limit in front if it is public.
+- No accounts. Wrong passwords and new documents are limited per visitor (`limits` in `config.yaml`); for a busy public server, add a general rate limit in a reverse proxy. Limits need the visitor's real address: if the proxy is not on the same machine, set `TRUST_PROXY` to its address.
+- Responses are compressed, and a Content-Security-Policy keeps foreign scripts out of the pages.
 
 ## Development
 

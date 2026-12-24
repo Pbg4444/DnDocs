@@ -1,4 +1,5 @@
 import express from 'express';
+import compression from 'compression';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as store from './lib/store.js';
@@ -6,15 +7,16 @@ import * as history from './lib/history.js';
 import { DIR } from './lib/files.js';
 import { loadConfig } from './lib/config.js';
 import { createAuth } from './lib/auth.js';
+import { limiter } from './lib/limits.js';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const PORT = process.env.PORT || 3000;
 // e.g. FRAME_ANCESTORS="https://mysite.com https://other.com"; unset = any site may embed.
 const FRAME_ANCESTORS = process.env.FRAME_ANCESTORS;
 
-let S;
+let S, limits;
 try {
-  S = loadConfig().security;
+  ({ security: S, limits } = loadConfig());
 } catch (e) {
   console.error(e.message);
   process.exit(1);
@@ -24,11 +26,22 @@ const auth = createAuth({ dataDir: DIR, master: S.master_password });
 const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', process.env.TRUST_PROXY || 'loopback'); // nginx on the same machine
-app.use(express.json({ limit: '3mb' })); // a 1 MB document (the store's limit) grows when its quotes and newlines are escaped
+app.use(compression());
+
+// Documents are written by strangers. The renderer already drops raw HTML; if that ever failed, these stop
+// foreign scripts from running. Images may come from anywhere.
+const CSP = ["default-src 'self'", "style-src 'self' 'unsafe-inline'", 'img-src * data: blob:', "object-src 'none'"];
+CSP.push("base-uri 'none'", "form-action 'self'");
+if (FRAME_ANCESTORS) CSP.push(`frame-ancestors ${FRAME_ANCESTORS}`);
 app.use((req, res, next) => {
-  if (FRAME_ANCESTORS) res.set('Content-Security-Policy', `frame-ancestors ${FRAME_ANCESTORS}`);
+  res.set({
+    'Content-Security-Policy': CSP.join('; '),
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'same-origin', // the address of a document is all it takes to open it: do not tell other sites
+  });
   next();
 });
+app.use(express.json({ limit: '3mb' })); // a 1 MB document (the store's limit) grows when its quotes and newlines are escaped
 
 // Markdown libraries are served straight from node_modules (no bundler, no copies).
 app.use('/vendor/markdown-it', express.static(path.join(root, 'node_modules/markdown-it/dist')));
@@ -80,6 +93,7 @@ const pub = (rec, req) => ({
   canSecurity: can.security(req, rec),
   canDelete: can.delete(req, rec),
 });
+const newDocs = limiter(limits.new_docs_per_hour);
 const who = (req) => auth.sessionTag(req.get('x-session') || req.ip);
 
 const wrap = (fn) => (req, res) =>
@@ -139,7 +153,13 @@ app.post(
   '/api/docs',
   wrap(async (req, res) => {
     if (!can.create(req)) return deny(res, null, 'create');
-    res.status(201).json(pub(await store.create(req.body || {}), req));
+    if (!isMaster(req) && !newDocs.take(req.ip))
+      return res.status(429).json({ error: 'Too many new documents from here. Try again in an hour.' });
+    const doc = await store.create(req.body || {}).catch((e) => {
+      newDocs.giveBack(req.ip); // only the ones that were made count
+      throw e;
+    });
+    res.status(201).json(pub(doc, req));
   }),
 );
 
@@ -271,3 +291,11 @@ app.use((err, req, res, _next) => {
 });
 
 const server = app.listen(PORT, () => console.log(`DnDocs on http://localhost:${server.address().port}`));
+
+// Finish the requests that are under way (a save, for example) before stopping.
+for (const signal of ['SIGTERM', 'SIGINT'])
+  process.once(signal, () => {
+    server.close(() => process.exit());
+    server.closeIdleConnections?.();
+    setTimeout(() => process.exit(), 5000).unref();
+  });
