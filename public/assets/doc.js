@@ -22,28 +22,7 @@ const editor = DnDEditor.create({
 editor.setReadOnly(true); // until the document has loaded
 const eScroll = editor.scroller;
 
-// CommonMark + GFM tables/strikethrough via markdown-it. Raw HTML stays off (anyone can edit).
-// breaks: a single newline is a line break (like HackMD), so notes render the way they are typed.
-const md = window.markdownit({ linkify: true, breaks: true }).use(window.markdownitTaskLists, { enabled: false });
-md.core.ruler.push('linemap', (state) => {
-  // every block remembers its source lines: the key to text-based scroll sync
-  for (const t of state.tokens)
-    if (t.map && t.type !== 'inline' && t.nesting >= 0) {
-      t.attrSet('data-line', String(t.map[0]));
-      t.attrSet('data-end', String(t.map[1]));
-    }
-});
-if (embed) {
-  // links leave the iframe, except in-page #anchors
-  const base = md.renderer.rules.link_open || ((t, i, o, e, s) => s.renderToken(t, i, o));
-  md.renderer.rules.link_open = (t, i, o, e, s) => {
-    if (!(t[i].attrGet('href') || '').startsWith('#')) {
-      t[i].attrSet('target', '_blank');
-      t[i].attrSet('rel', 'noopener');
-    }
-    return base(t, i, o, e, s);
-  };
-}
+const md = createMarkdown({ embed });
 
 let doc,
   dirty = false,
@@ -110,8 +89,9 @@ const rail = $('.rail'),
   list = $('.list'),
   pinBtn = $('.pin'),
   pane = preview.parentElement;
+const linked = el('p', { className: 'linked', hidden: true }); // the documents that link to this one
 const pad = el('div'); // spacer so even the last chapter can scroll to the top
-preview.append(pad);
+preview.append(linked, pad);
 let heads = [],
   tocSig = '',
   lastCur = null;
@@ -125,12 +105,7 @@ function indexHeadings() {
   const seen = {};
   heads = [...out.querySelectorAll('h1, h2, h3, h4')];
   heads.forEach((h) => {
-    const base =
-      h.textContent
-        .trim()
-        .toLowerCase()
-        .replace(/[^\p{L}\p{N}]+/gu, '-')
-        .replace(/^-+|-+$/g, '') || 'section';
+    const base = headingId(h.textContent);
     seen[base] = (seen[base] || 0) + 1;
     h.id = seen[base] > 1 ? `${base}-${seen[base]}` : base;
   });
@@ -178,7 +153,7 @@ function indexHeadings() {
 
 function fitPad() {
   if (!heads.length || !preview.clientHeight) return;
-  const tail = out.getBoundingClientRect().bottom - heads[heads.length - 1].getBoundingClientRect().top;
+  const tail = pad.getBoundingClientRect().top - heads[heads.length - 1].getBoundingClientRect().top;
   pad.style.height = `${Math.max(0, preview.clientHeight - tail - 24)}px`;
 }
 window.addEventListener('resize', fitPad);
@@ -401,6 +376,7 @@ function render() {
   renderTimer = null;
   const start = performance.now();
   out.innerHTML = md.render(editor.value);
+  colorCode(out);
   anchors = [...out.querySelectorAll('[data-line]')];
   indexHeadings();
   renderCost = performance.now() - start;
@@ -466,7 +442,18 @@ async function load(first = false) {
     restore();
     alignEditor();
     settle();
+    if (!embed) showLinked();
   }
+}
+
+async function showLinked() {
+  const r = await api(`/api/docs/${id}/links`, {}, false).catch(() => null);
+  const docs = r?.ok ? await r.json() : [];
+  if (!docs.length) return;
+  const links = docs.flatMap((d) => [', ', el('a', { href: `/${d.id}`, textContent: d.name || d.id })]);
+  linked.replaceChildren('Linked from ', ...links.slice(1));
+  linked.hidden = false;
+  fitPad();
 }
 
 function showScreen(message, ...actions) {

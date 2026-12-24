@@ -11,6 +11,7 @@ import { loadConfig } from './lib/config.js';
 import { createAuth } from './lib/auth.js';
 import { limiter } from './lib/limits.js';
 import { search } from './lib/search.js';
+import { linksTo } from './lib/links.js';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const PORT = process.env.PORT || 3000;
@@ -262,6 +263,18 @@ app.delete(
     if (!can.delete(req, rec)) return denyDelete(res, rec);
     await store.purge(rec.key);
     res.status(204).end();
+  }),
+);
+
+// The documents that link to this one, also by an id it had before: only those the list would show.
+app.get(
+  '/api/docs/:id/links',
+  wrap(async (req, res) => {
+    const rec = await store.get(req.params.id);
+    if (!can.view(req, rec)) return deny(res, rec, 'view');
+    if (!can.list(req)) return res.json([]);
+    const from = linksTo(await listed(req), [rec.id, ...(await store.oldIds(rec.id))], req.get('host'));
+    res.json(from.map(({ id, name }) => ({ id, name })));
   }),
 );
 

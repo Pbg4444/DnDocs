@@ -12,7 +12,7 @@ const browser = (file, extra = {}) => ({
 });
 
 export default [
-  { ignores: ['public/assets/editor.bundle.js', 'data/'] },
+  { ignores: ['public/assets/*.bundle.js', 'data/'] },
   js.configs.recommended,
   {
     rules: {
@@ -29,7 +29,9 @@ export default [
   browser('theme'),
   browser('auth', common),
   browser('home', page),
-  browser('doc', { ...page, DnDEditor: 'readonly', addImages: 'readonly' }),
+  browser('markdown', common),
+  { files: ['public/assets/markdown.js'], rules: { 'no-unused-vars': ['error', { vars: 'local' }] } },
+  browser('doc', { ...page, ...names('DnDEditor addImages colorCode createMarkdown headingId') }),
   browser('history', { ...page, ...doc, DnDEditor: 'readonly' }),
   browser('images', { ...page, ...doc, DnDEditor: 'readonly' }),
 ];

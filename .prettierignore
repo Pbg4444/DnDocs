@@ -3,4 +3,4 @@ data/
 
 # generated
 package-lock.json
-public/assets/editor.bundle.js
+public/assets/*.bundle.js

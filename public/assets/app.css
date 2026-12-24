@@ -298,6 +298,14 @@ main {
     scroll-behavior: smooth;
   }
 }
+.linked {
+  max-width: var(--content-width);
+  margin: 3rem auto 0;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.9rem;
+}
 .embed .bar {
   display: none;
 }
@@ -385,6 +393,24 @@ main {
 .prose pre code {
   background: none;
   padding: 0;
+}
+.prose .hljs-comment,
+.prose .hljs-quote {
+  color: var(--muted);
+  font-style: italic;
+}
+.prose :is(.hljs-keyword, .hljs-selector-tag, .hljs-literal, .hljs-type, .hljs-section, .hljs-name) {
+  color: var(--hl-head);
+}
+.prose :is(.hljs-string, .hljs-regexp, .hljs-number, .hljs-symbol, .hljs-addition, .hljs-template-variable) {
+  color: var(--hl-code);
+}
+.prose :is(.hljs-title, .hljs-attr, .hljs-attribute, .hljs-built_in, .hljs-meta, .hljs-variable, .hljs-selector-class) {
+  color: var(--hl-link);
+}
+.prose .hljs-deletion {
+  color: var(--muted);
+  text-decoration: line-through;
 }
 .prose table {
   border-collapse: collapse;
