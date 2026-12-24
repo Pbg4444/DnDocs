@@ -13,7 +13,12 @@ const PORT = process.env.PORT || 3000;
 const FRAME_ANCESTORS = process.env.FRAME_ANCESTORS;
 
 let S;
-try { S = loadConfig().security; } catch (e) { console.error(e.message); process.exit(1); }
+try {
+  S = loadConfig().security;
+} catch (e) {
+  console.error(e.message);
+  process.exit(1);
+}
 const auth = createAuth({ dataDir: DIR, master: S.master_password });
 
 const app = express();
@@ -34,7 +39,10 @@ app.use('/assets', express.static(path.join(root, 'public/assets')));
 // The master password opens everything. A document's own password (when document security is on)
 // replaces the global "editing needs a password" rule for that document.
 const hasMaster = !!S.master_password;
-app.use('/api', (req, res, next) => { req.grants = auth.grants(req.get('x-auth')); next(); });
+app.use('/api', (req, res, next) => {
+  req.grants = auth.grants(req.get('x-auth'));
+  next();
+});
 const isMaster = (req) => req.grants.master;
 const hasDocPw = (rec) => S.document_specific_security && !!rec.pw;
 const docGrant = (req, rec) => hasDocPw(rec) && req.grants.docs[rec.id] === auth.pwVersion(rec.pw);
@@ -43,9 +51,11 @@ const can = {
   view: (req, rec) => !(hasDocPw(rec) && rec.lock === 'view') || isMaster(req) || docGrant(req, rec),
   edit: (req, rec) => isMaster(req) || (hasDocPw(rec) ? docGrant(req, rec) : !S.ask_password_for_editing_docs),
   // whoever may edit, except that a document's first password can be reserved for the master password
-  security: (req, rec) => can.edit(req, rec)
-    && (isMaster(req) || hasDocPw(rec) || !hasMaster || !S.ask_password_for_editing_document_security),
-  delete: (req, rec) => isMaster(req) || docGrant(req, rec) || (!S.ask_password_for_deleting_docs && can.edit(req, rec)),
+  security: (req, rec) =>
+    can.edit(req, rec) &&
+    (isMaster(req) || hasDocPw(rec) || !hasMaster || !S.ask_password_for_editing_document_security),
+  delete: (req, rec) =>
+    isMaster(req) || docGrant(req, rec) || (!S.ask_password_for_deleting_docs && can.edit(req, rec)),
 };
 const DENIED = {
   list: 'The document list needs the master password.',
@@ -62,135 +72,198 @@ function deny(res, rec, what) {
 }
 
 const hide = ({ pw, ...rest }) => rest; // never send password hashes out
-const pub = (rec, req) => ({ ...hide(rec), lock: hasDocPw(rec) ? rec.lock : null, canEdit: can.edit(req, rec), canSecurity: can.security(req, rec), canDelete: can.delete(req, rec) });
+const pub = (rec, req) => ({
+  ...hide(rec),
+  lock: hasDocPw(rec) ? rec.lock : null,
+  canEdit: can.edit(req, rec),
+  canSecurity: can.security(req, rec),
+  canDelete: can.delete(req, rec),
+});
 const who = (req) => auth.sessionTag(req.get('x-session') || req.ip);
 
-const wrap = (fn) => (req, res) => fn(req, res).catch((e) => {
-  if (e instanceof store.StoreError) return res.status(e.status).json({ error: e.message });
-  console.error(e); res.status(500).json({ error: 'Server error' });
-});
+const wrap = (fn) => (req, res) =>
+  fn(req, res).catch((e) => {
+    if (e instanceof store.StoreError) return res.status(e.status).json({ error: e.message });
+    console.error(e);
+    res.status(500).json({ error: 'Server error' });
+  });
 
 app.get('/health', (req, res) => res.send('ok'));
 
 // what the page needs to know up front
-app.get('/api/config', (req, res) => res.json({ documentSecurity: S.document_specific_security, hasMaster, askHomepage: S.ask_password_for_viewing_homepage }));
+app.get('/api/config', (req, res) =>
+  res.json({
+    documentSecurity: S.document_specific_security,
+    hasMaster,
+    askHomepage: S.ask_password_for_viewing_homepage,
+  }),
+);
 
 // trade a password for a signed token (master password, or the password of document `id`)
-app.post('/api/auth', wrap(async (req, res) => {
-  const { password, id } = req.body || {};
-  if (typeof password !== 'string' || !password || password.length > 500) return res.status(400).json({ error: 'Enter a password.' });
-  if (!auth.attempt(req.ip)) return res.status(429).json({ error: 'Too many wrong passwords. Try again in a few minutes.' });
-  const right = (answer) => { auth.wasRight(req.ip); res.json(answer); };
-  if (auth.isMasterPassword(password)) return right({ kind: 'master', token: auth.masterToken() });
-  if (id && S.document_specific_security) {
-    const rec = await store.get(String(id)).catch(() => null);
-    if (rec?.pw && await auth.check(password, rec.pw)) return right({ kind: 'doc', id: rec.id, token: auth.docToken(rec.id, rec.pw) });
-  }
-  res.status(403).json({ error: 'Wrong password.' });
-}));
+app.post(
+  '/api/auth',
+  wrap(async (req, res) => {
+    const { password, id } = req.body || {};
+    if (typeof password !== 'string' || !password || password.length > 500)
+      return res.status(400).json({ error: 'Enter a password.' });
+    if (!auth.attempt(req.ip))
+      return res.status(429).json({ error: 'Too many wrong passwords. Try again in a few minutes.' });
+    const right = (answer) => {
+      auth.wasRight(req.ip);
+      res.json(answer);
+    };
+    if (auth.isMasterPassword(password)) return right({ kind: 'master', token: auth.masterToken() });
+    if (id && S.document_specific_security) {
+      const rec = await store.get(String(id)).catch(() => null);
+      if (rec?.pw && (await auth.check(password, rec.pw)))
+        return right({ kind: 'doc', id: rec.id, token: auth.docToken(rec.id, rec.pw) });
+    }
+    res.status(403).json({ error: 'Wrong password.' });
+  }),
+);
 
 // With a master password the list is for the master password only (it shows every id and name).
 // Without one it is open to everyone, minus documents locked for viewing.
-app.get('/api/docs', wrap(async (req, res) => {
-  if (hasMaster && !isMaster(req)) return deny(res, null, 'list');
-  const docs = (await store.list()).map((d) => (S.document_specific_security ? d : { ...d, lock: null }));
-  res.json(docs.filter((d) => d.lock !== 'view' || isMaster(req)));
-}));
+app.get(
+  '/api/docs',
+  wrap(async (req, res) => {
+    if (hasMaster && !isMaster(req)) return deny(res, null, 'list');
+    const docs = (await store.list()).map((d) => (S.document_specific_security ? d : { ...d, lock: null }));
+    res.json(docs.filter((d) => d.lock !== 'view' || isMaster(req)));
+  }),
+);
 
-app.post('/api/docs', wrap(async (req, res) => {
-  if (!can.create(req)) return deny(res, null, 'create');
-  res.status(201).json(pub(await store.create(req.body || {}), req));
-}));
+app.post(
+  '/api/docs',
+  wrap(async (req, res) => {
+    if (!can.create(req)) return deny(res, null, 'create');
+    res.status(201).json(pub(await store.create(req.body || {}), req));
+  }),
+);
 
-app.get('/api/docs/:id', wrap(async (req, res) => {
-  const rec = await store.get(req.params.id);
-  if (!can.view(req, rec)) return deny(res, rec, 'view');
-  res.json(pub(rec, req));
-}));
+app.get(
+  '/api/docs/:id',
+  wrap(async (req, res) => {
+    const rec = await store.get(req.params.id);
+    if (!can.view(req, rec)) return deny(res, rec, 'view');
+    res.json(pub(rec, req));
+  }),
+);
 
-app.put('/api/docs/:id', wrap(async (req, res) => {
-  const rec = await store.get(req.params.id);
-  if (!can.edit(req, rec)) return deny(res, rec, 'edit');
-  res.json(pub(await store.save(rec.id, req.body || {}, who(req)), req));
-}));
+app.put(
+  '/api/docs/:id',
+  wrap(async (req, res) => {
+    const rec = await store.get(req.params.id);
+    if (!can.edit(req, rec)) return deny(res, rec, 'edit');
+    res.json(pub(await store.save(rec.id, req.body || {}, who(req)), req));
+  }),
+);
 
-app.delete('/api/docs/:id', wrap(async (req, res) => {
-  const rec = await store.get(req.params.id);
-  if (!can.delete(req, rec)) {
-    if (hasMaster || hasDocPw(rec)) return deny(res, rec, 'delete');
-    return res.status(403).json({ error: 'Deleting needs a password, and this document has none.' });
-  }
-  await store.remove(rec.id);
-  res.status(204).end();
-}));
+app.delete(
+  '/api/docs/:id',
+  wrap(async (req, res) => {
+    const rec = await store.get(req.params.id);
+    if (!can.delete(req, rec)) {
+      if (hasMaster || hasDocPw(rec)) return deny(res, rec, 'delete');
+      return res.status(403).json({ error: 'Deleting needs a password, and this document has none.' });
+    }
+    await store.remove(rec.id);
+    res.status(204).end();
+  }),
+);
 
 // The history also holds text that was removed since, so it is for those who may edit.
-app.get('/api/docs/:id/history', wrap(async (req, res) => {
-  const rec = await store.get(req.params.id);
-  if (!can.edit(req, rec)) return deny(res, rec, 'edit');
-  const me = who(req);
-  res.json((await history.list(rec.id)).reverse().map((v) => ({ start: v.start, end: v.end, who: v.who, mine: v.who === me })));
-}));
+app.get(
+  '/api/docs/:id/history',
+  wrap(async (req, res) => {
+    const rec = await store.get(req.params.id);
+    if (!can.edit(req, rec)) return deny(res, rec, 'edit');
+    const me = who(req);
+    res.json(
+      (await history.list(rec.id))
+        .reverse()
+        .map((v) => ({ start: v.start, end: v.end, who: v.who, mine: v.who === me })),
+    );
+  }),
+);
 
-app.get('/api/docs/:id/history/:start', wrap(async (req, res) => {
-  const rec = await store.get(req.params.id);
-  if (!can.edit(req, rec)) return deny(res, rec, 'edit');
-  res.json(await store.version(rec.id, req.params.start));
-}));
+app.get(
+  '/api/docs/:id/history/:start',
+  wrap(async (req, res) => {
+    const rec = await store.get(req.params.id);
+    if (!can.edit(req, rec)) return deny(res, rec, 'edit');
+    res.json(await store.version(rec.id, req.params.start));
+  }),
+);
 
-app.post('/api/docs/:id/history/:start/restore', wrap(async (req, res) => {
-  const rec = await store.get(req.params.id);
-  if (!can.edit(req, rec)) return deny(res, rec, 'edit');
-  res.json(pub(await store.restore(rec.id, req.params.start, who(req)), req));
-}));
+app.post(
+  '/api/docs/:id/history/:start/restore',
+  wrap(async (req, res) => {
+    const rec = await store.get(req.params.id);
+    if (!can.edit(req, rec)) return deny(res, rec, 'edit');
+    res.json(pub(await store.restore(rec.id, req.params.start, who(req)), req));
+  }),
+);
 
-app.post('/api/docs/:id/rename', wrap(async (req, res) => {
-  const rec = await store.get(req.params.id);
-  if (!can.edit(req, rec)) return deny(res, rec, 'edit');
-  const next = await store.rename(rec.id, (req.body || {}).id);
-  // tokens are bound to the id: judge the caller by the old one, then hand out a token for the new one
-  const out = { ...pub({ ...next, id: rec.id }, req), id: next.id };
-  if (docGrant(req, rec)) out.token = auth.docToken(next.id, rec.pw);
-  res.json(out);
-}));
+app.post(
+  '/api/docs/:id/rename',
+  wrap(async (req, res) => {
+    const rec = await store.get(req.params.id);
+    if (!can.edit(req, rec)) return deny(res, rec, 'edit');
+    const next = await store.rename(rec.id, (req.body || {}).id);
+    // tokens are bound to the id: judge the caller by the old one, then hand out a token for the new one
+    const out = { ...pub({ ...next, id: rec.id }, req), id: next.id };
+    if (docGrant(req, rec)) out.token = auth.docToken(next.id, rec.pw);
+    res.json(out);
+  }),
+);
 
 // body: { password?, lock?: 'edit' | 'view', remove?: true }
-app.put('/api/docs/:id/security', wrap(async (req, res) => {
-  if (!S.document_specific_security) return res.status(403).json({ error: 'Document security is turned off on this server.' });
-  const rec = await store.get(req.params.id);
-  if (!can.security(req, rec)) return deny(res, rec, 'security');
-  const { password, lock, remove } = req.body || {};
-  let pw = rec.pw, mode = rec.lock || 'edit';
-  if (remove) pw = null;
-  else {
-    if (lock !== undefined) {
-      if (lock !== 'edit' && lock !== 'view') return res.status(400).json({ error: 'Protect must be "edit" or "view".' });
-      mode = lock;
+app.put(
+  '/api/docs/:id/security',
+  wrap(async (req, res) => {
+    if (!S.document_specific_security)
+      return res.status(403).json({ error: 'Document security is turned off on this server.' });
+    const rec = await store.get(req.params.id);
+    if (!can.security(req, rec)) return deny(res, rec, 'security');
+    const { password, lock, remove } = req.body || {};
+    let pw = rec.pw,
+      mode = rec.lock || 'edit';
+    if (remove) pw = null;
+    else {
+      if (lock !== undefined) {
+        if (lock !== 'edit' && lock !== 'view')
+          return res.status(400).json({ error: 'Protect must be "edit" or "view".' });
+        mode = lock;
+      }
+      if (password !== undefined && password !== '') {
+        if (typeof password !== 'string' || password.length < 4 || password.length > 200)
+          return res.status(400).json({ error: 'The password must be 4 to 200 characters.' });
+        pw = await auth.hash(password);
+      }
+      if (!pw) return res.status(400).json({ error: 'Enter a password (at least 4 characters).' });
     }
-    if (password !== undefined && password !== '') {
-      if (typeof password !== 'string' || password.length < 4 || password.length > 200) return res.status(400).json({ error: 'The password must be 4 to 200 characters.' });
-      pw = await auth.hash(password);
-    }
-    if (!pw) return res.status(400).json({ error: 'Enter a password (at least 4 characters).' });
-  }
-  const next = await store.setSecurity(rec.id, { pw, lock: mode });
-  // whoever just changed it has proven they may, and stays signed in with the new password
-  if (next.pw) req.grants.docs[next.id] = auth.pwVersion(next.pw);
-  const out = pub(next, req);
-  if (next.pw) out.token = auth.docToken(next.id, next.pw);
-  res.json(out);
-}));
+    const next = await store.setSecurity(rec.id, { pw, lock: mode });
+    // whoever just changed it has proven they may, and stays signed in with the new password
+    if (next.pw) req.grants.docs[next.id] = auth.pwVersion(next.pw);
+    const out = pub(next, req);
+    if (next.pw) out.token = auth.docToken(next.id, next.pw);
+    res.json(out);
+  }),
+);
 
 app.get('/', (req, res) => res.sendFile(path.join(root, 'public/home.html')));
 // /<id> is always the editor shell; it asks the API whether the doc exists and what you may do
 app.get('/:id', (req, res) => {
   const id = req.params.id;
-  if (id !== id.toLowerCase() && store.validId(id.toLowerCase())) return res.redirect(`/${id.toLowerCase()}${req.url.slice(req.path.length)}`);
+  if (id !== id.toLowerCase() && store.validId(id.toLowerCase()))
+    return res.redirect(`/${id.toLowerCase()}${req.url.slice(req.path.length)}`);
   if (!store.validId(id)) return res.status(404).send('Not found');
   res.sendFile(path.join(root, 'public/doc.html'));
 });
 
-app.use((err, req, res, _next) => { // express recognises error handlers by their four arguments
+app.use((err, req, res, _next) => {
+  // express recognises error handlers by their four arguments
   const tooBig = err.type === 'entity.too.large';
   res.status(tooBig ? 413 : err.status || 500).json({ error: tooBig ? store.TOO_LARGE : 'Bad request.' });
 });

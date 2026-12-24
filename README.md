@@ -7,38 +7,43 @@ Anonymous markdown pad: one doc per URL (`/<id>`), plain-text editor, split/view
 Env: `PORT`, `DATA_DIR` (default `./data`), `CONFIG` (default `./config.yaml`), `TRUST_PROXY`, `FRAME_ANCESTORS` (space-separated origins allowed to embed; unset = anyone).
 
 ## URLs
+
 - `/` the Create form (name, optional id) for everyone, and the list of documents below it. With a `master_password` set, a lock icon stands in for the list until the master password is entered; with none, the list is open
 - `/<id>` the editor. The view mode (edit / split / view) is remembered per browser, not kept in the URL
 - `/<id>?embed` no UI except the chapter rail, view-only. `?embed` is the only query parameter
 - `/<id>#chapter-slug` opens at that chapter (works in `?embed#...` too)
 
 ## Reading
+
 - Chapters: a slim rail of pills sits at the left of the preview (never resizes). Hover it (mouse), tap it (touch) or Tab to it (keyboard) to open the Table of Contents panel beside it. It opens already scrolled to the active chapter, stays open while the pointer is over the rail or panel, and the pin keeps it docked next to the text on wide screens (remembered per browser). Also available in `?embed`.
 - Reading position is remembered per doc in the browser; a `#hash` wins over it.
 - Theme starts from the OS setting (and follows it) until you press the button, which flips Light / Dark and remembers it.
 - Content width: `--content-width` in `public/assets/app.css`.
 
 ## Menu and downloads
+
 The gear (top left) opens the settings menu: **Download** (Markdown `.md`, or a self-contained `.html` with the styling inlined), **Edit history**, **Document security**, the **theme switch**, and **Delete document**. Ctrl/Cmd+S opens it with Download expanded; there is nothing to save by hand because edits autosave.
 
 ## Edit history
+
 - Gear menu > Edit history lists earlier versions by day, shows what each one changed, and restores any of them. Restoring is itself an edit: the text it replaces stays in the history.
 - Autosaves are grouped by session and time. One browser tab editing without a long pause makes one version; a new one starts after 5 minutes without edits, after 30 minutes of editing, when another session edits, or when more than half of the text is removed at once.
 - Sessions are anonymous: a tab gets a random name, and others only see a short tag.
 - The last 100 versions are kept, as plain files in `data/.history/<id>/`. The history also holds text that was removed since, so it is only shown to those who may edit the document. It moves with the document's id and is deleted with it.
 
 ## Security (`config.yaml`)
+
 Everything is optional; the defaults leave the site fully open, as before. Restart after editing.
 
-| option | default | meaning |
-|---|---|---|
-| `master_password` | empty | One password that unlocks everything, including every document's own password |
-| `ask_password_for_creating_docs` | false | Creating documents needs the master password |
-| `ask_password_for_editing_docs` | false | Editing any document needs the master password |
-| `ask_password_for_viewing_homepage` | false | The whole homepage needs the master password, and so does creating documents. Otherwise only the document list is locked, and only when a master password is set |
-| `ask_password_for_deleting_docs` | true | Deleting a document needs the master password or that document's own password; with neither set, it cannot be deleted from the browser. `false`: whoever can edit can delete |
-| `document_specific_security` | true | Documents can have their own password (gear menu > Document security) |
-| `ask_password_for_editing_document_security` | true | Changing a document's security needs the master password, or that document's own password once it has one |
+| option                                       | default | meaning                                                                                                                                                                      |
+| -------------------------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `master_password`                            | empty   | One password that unlocks everything, including every document's own password                                                                                                |
+| `ask_password_for_creating_docs`             | false   | Creating documents needs the master password                                                                                                                                 |
+| `ask_password_for_editing_docs`              | false   | Editing any document needs the master password                                                                                                                               |
+| `ask_password_for_viewing_homepage`          | false   | The whole homepage needs the master password, and so does creating documents. Otherwise only the document list is locked, and only when a master password is set             |
+| `ask_password_for_deleting_docs`             | true    | Deleting a document needs the master password or that document's own password; with neither set, it cannot be deleted from the browser. `false`: whoever can edit can delete |
+| `document_specific_security`                 | true    | Documents can have their own password (gear menu > Document security)                                                                                                        |
+| `ask_password_for_editing_document_security` | true    | Changing a document's security needs the master password, or that document's own password once it has one                                                                    |
 
 - The **list of documents** is open to everyone when there is no `master_password`, and master-password only when there is one (it reveals every id and name). Documents locked for viewing are left out of an open list.
 - A document password protects **editing** (anyone can still read) or **viewing and editing**.
@@ -48,6 +53,7 @@ Everything is optional; the defaults leave the site fully open, as before. Resta
 - `data/.secret` holds the token signing key. Keep `data/` and `config.yaml` private. Serve over HTTPS: passwords are sent to the server when you unlock.
 
 ## Notes
+
 - Docs are `data/<id>.md` with a one-line front matter for the name, up to 1 MB each.
 - Autosave (800ms). Saves send the last-seen revision; if the file changed elsewhere you get Load latest / Overwrite.
 - Editor: CodeMirror 6 in markdown mode (syntax hints, no WYSIWYG). The bundle is prebuilt in `public/assets/editor.bundle.js`; to change it edit `src/editor.js` and run `npm run build`. `npm install --omit=dev` is enough to run the server.
@@ -55,7 +61,9 @@ Everything is optional; the defaults leave the site fully open, as before. Resta
 - No accounts, and only wrong passwords are rate limited: put a reverse proxy with a rate limit in front if it is public.
 
 ## Development
+
 `npm run lint` checks the code with ESLint and Prettier, `npm run format` applies Prettier's formatting, and `npm test` runs the API and history tests against a temporary server and data folder. They need Node 20.19 or newer; running the server needs 18.
 
 ## License
+
 [GPL-3.0](LICENSE)
