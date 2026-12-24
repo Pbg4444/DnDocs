@@ -6,6 +6,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import { parse } from 'yaml';
+import { loadConfig } from '../lib/config.js';
 
 const root = path.resolve(import.meta.dirname, '..');
 
@@ -581,16 +583,33 @@ test('the master password can come from the environment', async (t) => {
   assert.equal(await status('POST', '/api/docs', {}, { token: await token('from-env') }), 201);
 });
 
-test('the config.yaml that comes with it starts, and warns about the placeholder password', async (t) => {
-  const { child, stderr } = launch(t, {}, {}, { CONFIG: path.join(root, 'config.yaml') });
+test('a copy of config.default.yaml starts, and warns about the placeholder password', async (t) => {
+  const { child, stderr } = launch(t, {}, {}, { CONFIG: path.join(root, 'config.default.yaml') });
   await new Promise((resolve) => child.stdout.once('data', resolve));
   assert.match(stderr(), /still "admin"/);
 });
 
-test('without a config file it does not start', async (t) => {
-  const { exited, stderr } = launch(t, {}, {}, { CONFIG: 'missing.yaml' });
+test('config.default.yaml shows every option with its default', (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const before = process.env.MASTER_PASSWORD;
+  t.after(() => {
+    if (before === undefined) delete process.env.MASTER_PASSWORD;
+    else process.env.MASTER_PASSWORD = before;
+  });
+  process.env.MASTER_PASSWORD = 'x';
+  const file = path.join(root, 'config.default.yaml');
+  assert.deepEqual(loadConfig(file), loadConfig('missing.yaml'));
+  const shown = parse(fs.readFileSync(file, 'utf8'));
+  for (const [section, options] of Object.entries(loadConfig('missing.yaml')))
+    assert.deepEqual(Object.keys(shown[section]).sort(), Object.keys(options).sort());
+});
+
+test('without a config file it says to copy the default one, unless MASTER_PASSWORD is set', async (t) => {
+  const { exited, stderr } = launch(t, {}, {}, { CONFIG: 'missing.yaml', MASTER_PASSWORD: '' });
   assert.equal(await exited, 1);
-  assert.match(stderr(), /no master password/);
+  assert.match(stderr(), /there is no missing\.yaml\. Copy config\.default\.yaml to missing\.yaml/);
+  const { call } = await serve(t, {}, {}, { CONFIG: 'missing.yaml', MASTER_PASSWORD: 'from-env' });
+  assert.equal((await call('GET', '/api/config')).body.canCreate, true);
 });
 
 test('the default view mode', async (t) => {

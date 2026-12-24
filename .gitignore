@@ -1,2 +1,4 @@
 node_modules/
 data/
+# your settings, copied from config.default.yaml
+config.yaml
