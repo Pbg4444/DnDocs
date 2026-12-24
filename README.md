@@ -35,6 +35,8 @@ The gear (top left) opens the settings menu: **Insert image**, **Download** (Mar
 
 The homepage searches names, ids and text. A document has to contain every word; matches in the name come first. Documents locked for viewing are only found with the master password.
 
+"Download all" saves the documents in the list as a zip of markdown files, with their images. It leaves out passwords and edit histories; for a full backup, copy the `data/` folder.
+
 ## Editing together
 
 Open pages, embeds included, pick up changes within a few seconds, without losing the reader's place. When two people type at the same time, changes to different lines are merged. For changes to the same lines the page asks whether to load the latest version or overwrite it.
@@ -82,15 +84,15 @@ Everything is optional; the defaults leave the site fully open, as before. Resta
 
 - `data/` also holds `.images`, `.trash` (deleted documents) and `.forwards` (old ids).
 - Docs are `data/<id>.md` with a one-line front matter for the name, up to 1 MB each.
-- Autosave (800ms). Saves send the last-seen revision; if the file changed elsewhere you get Load latest / Overwrite.
-- Editor: CodeMirror 6 in markdown mode (syntax hints, no WYSIWYG). The bundle is prebuilt in `public/assets/editor.bundle.js`; to change it edit `src/editor.js` and run `npm run build`. `npm install --omit=dev` is enough to run the server.
-- Rendering: markdown-it (CommonMark + GFM tables, strikethrough, task lists), with single newlines as line breaks (like HackMD). Raw HTML is disabled.
+- Autosave (800ms). Saves send the last-seen revision, so nothing is overwritten unseen; visible pages ask for changes every 4 seconds.
+- Editor: CodeMirror 6 in markdown mode (syntax hints, no WYSIWYG). The bundles in `public/assets/` are prebuilt; to change them edit `src/` and run `npm run build`. The licenses of what they contain are in [`licenses.txt`](public/assets/licenses.txt). `npm install --omit=dev` is enough to run the server.
+- Rendering: markdown-it (CommonMark + GFM tables, strikethrough, task lists), with single newlines as line breaks (like HackMD). Raw HTML is disabled. Code blocks that name their language are colored by highlight.js.
 - No accounts. Wrong passwords and new documents are limited per visitor (`limits` in `config.yaml`); for a busy public server, add a general rate limit in a reverse proxy. Limits need the visitor's real address: if the proxy is not on the same machine, set `TRUST_PROXY` to its address.
 - Responses are compressed, and a Content-Security-Policy keeps foreign scripts out of the pages.
 
 ## Development
 
-`npm run lint` checks the code with ESLint and Prettier, `npm run format` applies Prettier's formatting, and `npm test` runs the API and history tests against a temporary server and data folder. They need Node 20.19 or newer; running the server needs 18.
+`npm run lint` checks the code with ESLint and Prettier, `npm run format` applies Prettier's formatting, and `npm test` runs the tests against a temporary server and data folder. They need Node 20.19 or newer; running the server needs 18.
 
 ## License
 

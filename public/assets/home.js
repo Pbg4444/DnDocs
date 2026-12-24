@@ -75,7 +75,7 @@ async function renderList() {
   );
   const docs = r?.ok ? await r.json() : null;
   if (mine !== asked) return;
-  if (!q) searchEl.hidden = !docs?.length;
+  if (!q) searchEl.hidden = $('#dlAll').hidden = !docs?.length;
   const nothing = !docs ? "Couldn't load the documents." : q ? 'Nothing found.' : 'No documents yet.';
   $('#docs').replaceChildren(
     ...(docs?.length ? docs.map(row) : [el('li', { className: 'empty', textContent: nothing })]),
@@ -89,7 +89,7 @@ searchEl.addEventListener('input', () => {
 async function render() {
   const cfg = await (await DnAuth.api('/api/config')).json(); // what this browser may do, given its saved password
   if (!cfg.isMaster) DnAuth.forgetMaster(); // stale token
-  searchEl.hidden ||= !cfg.canList;
+  if (!cfg.canList) searchEl.hidden = $('#dlAll').hidden = true;
   if (cfg.canList) await renderList();
 
   $('#create').hidden = $('#error').hidden = !cfg.canCreate;
@@ -106,6 +106,25 @@ async function render() {
   if (cfg.canList) await renderTrash();
   else $('#trash').hidden = true;
 }
+
+// ---- download everything ----
+$('#dlAll').addEventListener('click', async ({ target: btn }) => {
+  const label = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = 'Preparing…';
+  try {
+    const r = await DnAuth.api('/api/export');
+    if (!r.ok) throw new Error((await r.json()).error);
+    const name = r.headers.get('content-disposition').match(/filename="(.+)"/)[1];
+    const a = el('a', { href: URL.createObjectURL(await r.blob()), download: name });
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+    btn.textContent = label;
+  } catch {
+    btn.textContent = "Couldn't download. Try again";
+  }
+  btn.disabled = false;
+});
 
 // ---- recently deleted ----
 async function renderTrash() {
