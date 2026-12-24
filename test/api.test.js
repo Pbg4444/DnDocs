@@ -238,6 +238,81 @@ test('deleting with a master password, and with the option off', async (t) => {
   assert.equal(await open.status('DELETE', '/api/docs/own'), 401, 'whoever cannot edit cannot delete');
 });
 
+test('trash: list, restore, delete for good', async (t) => {
+  const { call, status, data } = await serve(t, { ask_password_for_deleting_docs: false });
+  const make = async (id, content) => {
+    await call('POST', '/api/docs', { id, name: `Name of ${id}` });
+    await call('PUT', `/api/docs/${id}`, { content, force: true });
+  };
+  await make('doc', 'first');
+  await call('DELETE', '/api/docs/doc');
+  const [entry, ...rest] = (await call('GET', '/api/trash')).body;
+  assert.deepEqual([entry.id, entry.name, rest.length], ['doc', 'Name of doc', 0]);
+
+  assert.deepEqual((await call('POST', `/api/trash/${entry.key}/restore`)).body, { id: 'doc' });
+  assert.equal((await call('GET', '/api/docs/doc')).body.content, 'first');
+  assert.equal((await call('GET', '/api/docs/doc/history')).body.length, 1, 'with its history');
+  assert.deepEqual((await call('GET', '/api/trash')).body, []);
+
+  await call('DELETE', '/api/docs/doc');
+  await make('doc', 'second');
+  const [{ key }] = (await call('GET', '/api/trash')).body;
+  assert.equal((await call('POST', `/api/trash/${key}/restore`)).body.id, 'doc-2', 'the id was taken');
+  assert.equal((await call('GET', '/api/docs/doc')).body.content, 'second');
+  assert.equal((await call('GET', '/api/docs/doc-2')).body.content, 'first');
+
+  await call('DELETE', '/api/docs/doc');
+  const [last] = (await call('GET', '/api/trash')).body;
+  assert.equal(await status('DELETE', `/api/trash/${last.key}`), 204);
+  assert.equal(await status('POST', `/api/trash/${last.key}/restore`), 404);
+  assert.deepEqual(fs.readdirSync(path.join(data, '.trash')), []);
+  for (const bad of ['x', '1-', '..%2f..', `1-..%2fdoc`])
+    assert.equal(await status('DELETE', `/api/trash/${bad}`), 404, bad);
+});
+
+test('trash: only for those who may see and delete the document', async (t) => {
+  const { call, status, token } = await serve(t);
+  for (const lock of ['edit', 'view']) {
+    await call('POST', '/api/docs', { id: lock });
+    const own = (await call('PUT', `/api/docs/${lock}/security`, { password: 'secret', lock })).body;
+    assert.equal(await status('DELETE', `/api/docs/${lock}`, undefined, { token: own.token }), 204);
+  }
+  const seen = (await call('GET', '/api/trash')).body;
+  assert.deepEqual(
+    seen.map((d) => d.id),
+    ['edit'],
+    'view-locked documents are not listed',
+  );
+  assert.doesNotMatch(JSON.stringify(seen), /scrypt/);
+  assert.equal(await status('POST', `/api/trash/${seen[0].key}/restore`), 401);
+  assert.equal(await status('DELETE', `/api/trash/${seen[0].key}`), 401);
+  const own = await token('secret', 'edit');
+  const back = await call('POST', `/api/trash/${seen[0].key}/restore`, undefined, { token: own });
+  assert.equal(back.body.id, 'edit');
+  assert.equal(await status('PUT', '/api/docs/edit', { content: 'x', force: true }, { token: back.body.token }), 200);
+});
+
+test('old addresses lead to a renamed document', async (t) => {
+  const { call, status } = await serve(t);
+  await call('POST', '/api/docs', { id: 'aa' });
+  await call('POST', '/api/docs/aa/rename', { id: 'bb' });
+  await call('POST', '/api/docs/bb/rename', { id: 'cc' });
+  assert.equal((await call('GET', '/aa?embed')).location, '/cc?embed');
+  assert.equal((await call('GET', '/bb')).location, '/cc');
+  assert.equal((await call('GET', '/api/docs/aa')).body.movedTo, 'cc');
+  assert.equal(await status('GET', '/cc'), 200);
+
+  await call('POST', '/api/docs/cc/rename', { id: 'aa' });
+  assert.equal(await status('GET', '/aa'), 200, 'renamed back');
+  assert.equal((await call('GET', '/cc')).location, '/aa');
+
+  await call('POST', '/api/docs', { id: 'cc' });
+  assert.equal(await status('GET', '/cc'), 200, 'a new document takes the address over');
+  assert.equal(await status('DELETE', '/api/docs/aa/forwards'), 204);
+  assert.equal(await status('GET', '/bb'), 200, 'no longer forwarded');
+  assert.equal((await call('GET', '/api/docs/bb')).body.movedTo, undefined);
+});
+
 test('history: list, read, restore, rename', async (t) => {
   const { call, status } = await serve(t);
   await call('POST', '/api/docs', { id: 'doc' });

@@ -667,6 +667,34 @@ main {
   width: 14px;
   height: 14px;
 }
+.trash {
+  margin-top: 2rem;
+}
+.trash summary {
+  color: var(--muted);
+  font-size: 0.9rem;
+  cursor: pointer;
+  margin-bottom: 0.5rem;
+}
+.trash .muted {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.gone {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.4rem 0.75rem;
+  padding: 0.5rem 0.25rem;
+}
+.gone .btns {
+  display: flex;
+  gap: 0.4rem;
+}
+.gone button {
+  font-size: 0.85rem;
+  padding: 0.15rem 0.6rem;
+}
 .empty {
   color: var(--muted);
 }
@@ -878,7 +906,7 @@ main {
   border-color: var(--accent);
   color: var(--panel);
 }
-.dlg .danger {
+.danger {
   background: #c0392b;
   border-color: #c0392b;
   color: #fff;

@@ -29,7 +29,12 @@ The gear (top left) opens the settings menu: **Download** (Markdown `.md`, or a 
 - Gear menu > Edit history lists earlier versions by day, shows what each one changed, and restores any of them. Restoring is itself an edit: the text it replaces stays in the history.
 - Autosaves are grouped by session and time. One browser tab editing without a long pause makes one version; a new one starts after 5 minutes without edits, after 30 minutes of editing, when another session edits, or when more than half of the text is removed at once.
 - Sessions are anonymous: a tab gets a random name, and others only see a short tag.
-- The last 100 versions are kept, as plain files in `data/.history/<id>/`. The history also holds text that was removed since, so it is only shown to those who may edit the document. It moves with the document's id and is deleted with it.
+- The last 100 versions are kept, as plain files in `data/.history/<id>/`. The history also holds text that was removed since, so it is only shown to those who may edit the document. It moves with the document's id.
+
+## Deleting and renaming
+
+- A deleted document goes to the trash, with its history. "Recently deleted" on the homepage restores it for 30 days, or deletes it for good. Whoever sees the document list sees the trash; whoever may delete a document may restore it. If the id was taken in the meantime, the document comes back with a number added.
+- When a document's id changes, its old address leads to the new one, embeds included. "Stop that", offered right after the change, ends it; so does creating a new document with the old id.
 
 ## Security (`config.yaml`)
 
@@ -54,6 +59,7 @@ Everything is optional; the defaults leave the site fully open, as before. Resta
 
 ## Notes
 
+- `data/` also holds `.trash` (deleted documents) and `.forwards` (old ids).
 - Docs are `data/<id>.md` with a one-line front matter for the name, up to 1 MB each.
 - Autosave (800ms). Saves send the last-seen revision; if the file changed elsewhere you get Load latest / Overwrite.
 - Editor: CodeMirror 6 in markdown mode (syntax hints, no WYSIWYG). The bundle is prebuilt in `public/assets/editor.bundle.js`; to change it edit `src/editor.js` and run `npm run build`. `npm install --omit=dev` is enough to run the server.

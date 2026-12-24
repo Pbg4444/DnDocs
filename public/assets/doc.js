@@ -64,10 +64,10 @@ function setBanner(kind, text, actions = []) {
   );
 }
 let toastT;
-function toast(text) {
-  setBanner('toast', text, [{ label: 'Dismiss', fn: () => setBanner('toast', null) }]);
+function toast(text, action) {
+  setBanner('toast', text, [...(action ? [action] : []), { label: 'Dismiss', fn: () => setBanner('toast', null) }]);
   clearTimeout(toastT);
-  toastT = setTimeout(() => setBanner('toast', null), 6000);
+  toastT = setTimeout(() => setBanner('toast', null), action ? 15000 : 6000);
 }
 
 // a random name for this tab: the server groups the edit history by it
@@ -662,14 +662,20 @@ slugEl.addEventListener('change', async () => {
     toast(b.error || "Couldn't change the id.");
     return;
   }
-  const pos = store.get(posKey());
+  const pos = store.get(posKey()),
+    old = id;
   if (b.token) DnAuth.setDoc(b.id, b.token); // the doc password follows the doc to its new address
   id = b.id;
   doc = b;
   slugEl.value = id;
   if (pos) store.set(posKey(), pos);
   history.replaceState(null, '', pageUrl(location.hash.slice(1)));
+  toast(`Links to /${old} now lead here.`, { label: 'Stop that', fn: stopForwarding });
 });
+async function stopForwarding() {
+  const r = await api(`/api/docs/${id}/forwards`, { method: 'DELETE' }).catch(() => null);
+  toast(r?.ok ? 'Old links to this document no longer work.' : "Couldn't change that. Please try again.");
+}
 window.addEventListener('beforeunload', (e) => {
   if (dirty) e.preventDefault();
 });
@@ -908,7 +914,8 @@ async function openDelete() {
     }
   }
   delErr.textContent = '';
-  $('#delText').textContent = `“${nameEl.value || id}” and its edit history will be deleted for good.`;
+  $('#delText').textContent =
+    `“${nameEl.value || id}” moves to the trash. It can be restored from the homepage for 30 days.`;
   delDlg.showModal();
 }
 $('#delForm').addEventListener('submit', async (e) => {

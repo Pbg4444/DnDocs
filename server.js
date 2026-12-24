@@ -4,6 +4,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as store from './lib/store.js';
 import * as history from './lib/history.js';
+import * as trash from './lib/trash.js';
+import * as forwards from './lib/forwards.js';
 import { DIR } from './lib/files.js';
 import { loadConfig } from './lib/config.js';
 import { createAuth } from './lib/auth.js';
@@ -85,6 +87,11 @@ function deny(res, rec, what) {
   return res.status(401).json({ error: DENIED[what], needs, id: rec?.id, what });
 }
 
+function denyDelete(res, rec) {
+  if (hasMaster || hasDocPw(rec)) return deny(res, rec, 'delete');
+  return res.status(403).json({ error: 'Deleting needs a password, and this document has none.' });
+}
+
 const hide = ({ pw, ...rest }) => rest; // never send password hashes out
 const pub = (rec, req) => ({
   ...hide(rec),
@@ -96,12 +103,19 @@ const pub = (rec, req) => ({
 const newDocs = limiter(limits.new_docs_per_hour);
 const who = (req) => auth.sessionTag(req.get('x-session') || req.ip);
 
-const wrap = (fn) => (req, res) =>
-  fn(req, res).catch((e) => {
-    if (e instanceof store.StoreError) return res.status(e.status).json({ error: e.message });
-    console.error(e);
-    res.status(500).json({ error: 'Server error' });
-  });
+const wrap = (fn) => async (req, res) => {
+  try {
+    await fn(req, res);
+  } catch (e) {
+    if (!(e instanceof store.StoreError)) {
+      console.error(e);
+      res.status(500).json({ error: 'Server error' });
+      return;
+    }
+    const movedTo = e.status === 404 && req.params.id ? await store.movedTo(req.params.id).catch(() => null) : null;
+    res.status(e.status).json({ error: e.message, ...(movedTo && { movedTo }) });
+  }
+};
 
 app.get('/health', (req, res) => res.send('ok'));
 
@@ -131,9 +145,12 @@ app.post(
     };
     if (auth.isMasterPassword(password)) return right({ kind: 'master', token: auth.masterToken() });
     if (id && S.document_specific_security) {
-      const rec = await store.get(String(id)).catch(() => null);
-      if (rec?.pw && (await auth.check(password, rec.pw)))
-        return right({ kind: 'doc', id: rec.id, token: auth.docToken(rec.id, rec.pw) });
+      // also the password of a deleted document, to restore it
+      const live = await store.get(String(id)).catch(() => null);
+      const gone = (await trash.list()).filter((d) => d.id === id).slice(0, 3);
+      for (const rec of [live, ...gone])
+        if (rec?.pw && (await auth.check(password, rec.pw)))
+          return right({ kind: 'doc', id: rec.id, token: auth.docToken(rec.id, rec.pw) });
     }
     res.status(403).json({ error: 'Wrong password.' });
   }),
@@ -185,11 +202,38 @@ app.delete(
   '/api/docs/:id',
   wrap(async (req, res) => {
     const rec = await store.get(req.params.id);
-    if (!can.delete(req, rec)) {
-      if (hasMaster || hasDocPw(rec)) return deny(res, rec, 'delete');
-      return res.status(403).json({ error: 'Deleting needs a password, and this document has none.' });
-    }
+    if (!can.delete(req, rec)) return denyDelete(res, rec);
     await store.remove(rec.id);
+    res.status(204).end();
+  }),
+);
+
+// ---- trash: whoever sees the list sees what was deleted from it, whoever may delete may restore ----
+app.get(
+  '/api/trash',
+  wrap(async (req, res) => {
+    if (!can.list(req)) return deny(res, null, 'list');
+    const docs = (await trash.list()).filter((d) => can.view(req, d));
+    res.json(docs.map(({ key, id, name, deleted }) => ({ key, id, name, deleted })));
+  }),
+);
+
+app.post(
+  '/api/trash/:key/restore',
+  wrap(async (req, res) => {
+    const rec = await store.deleted(req.params.key);
+    if (!can.delete(req, rec)) return denyDelete(res, rec);
+    const back = await store.undelete(rec.key);
+    res.json({ id: back.id, ...(docGrant(req, rec) && { token: auth.docToken(back.id, rec.pw) }) });
+  }),
+);
+
+app.delete(
+  '/api/trash/:key',
+  wrap(async (req, res) => {
+    const rec = await store.deleted(req.params.key);
+    if (!can.delete(req, rec)) return denyDelete(res, rec);
+    await store.purge(rec.key);
     res.status(204).end();
   }),
 );
@@ -240,6 +284,17 @@ app.post(
   }),
 );
 
+// stop sending visitors of its old addresses to this document
+app.delete(
+  '/api/docs/:id/forwards',
+  wrap(async (req, res) => {
+    const rec = await store.get(req.params.id);
+    if (!can.edit(req, rec)) return deny(res, rec, 'edit');
+    await forwards.clear(rec.id);
+    res.status(204).end();
+  }),
+);
+
 // body: { password?, lock?: 'edit' | 'view', remove?: true }
 app.put(
   '/api/docs/:id/security',
@@ -276,13 +331,16 @@ app.put(
 
 app.get('/', (req, res) => res.sendFile(path.join(root, 'public/home.html')));
 // /<id> is always the editor shell; it asks the API whether the doc exists and what you may do
-app.get('/:id', (req, res) => {
-  const id = req.params.id;
-  if (id !== id.toLowerCase() && store.validId(id.toLowerCase()))
-    return res.redirect(`/${id.toLowerCase()}${req.url.slice(req.path.length)}`);
-  if (!store.validId(id)) return res.status(404).send('Not found');
-  res.sendFile(path.join(root, 'public/doc.html'));
-});
+app.get(
+  '/:id',
+  wrap(async (req, res) => {
+    const id = req.params.id.toLowerCase();
+    if (!store.validId(id)) return res.status(404).send('Not found');
+    const now = (await store.movedTo(id)) || id;
+    if (now !== req.params.id) return res.redirect(`/${now}${req.url.slice(req.path.length)}`);
+    res.sendFile(path.join(root, 'public/doc.html'));
+  }),
+);
 
 app.use((err, req, res, _next) => {
   // express recognises error handlers by their four arguments
@@ -291,6 +349,10 @@ app.use((err, req, res, _next) => {
 });
 
 const server = app.listen(PORT, () => console.log(`DnDocs on http://localhost:${server.address().port}`));
+
+const tidy = () => store.emptyOldTrash().catch(console.error);
+tidy();
+setInterval(tidy, 12 * 60 * 60e3).unref();
 
 // Finish the requests that are under way (a save, for example) before stopping.
 for (const signal of ['SIGTERM', 'SIGINT'])
