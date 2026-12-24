@@ -2,6 +2,8 @@ import express from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as store from './lib/store.js';
+import * as history from './lib/history.js';
+import { DIR } from './lib/files.js';
 import { loadConfig } from './lib/config.js';
 import { createAuth } from './lib/auth.js';
 
@@ -12,7 +14,7 @@ const FRAME_ANCESTORS = process.env.FRAME_ANCESTORS;
 
 let S;
 try { S = loadConfig().security; } catch (e) { console.error(e.message); process.exit(1); }
-const auth = createAuth({ dataDir: store.DIR, master: S.master_password });
+const auth = createAuth({ dataDir: DIR, master: S.master_password });
 
 const app = express();
 app.disable('x-powered-by');
@@ -61,6 +63,7 @@ function deny(res, rec, what) {
 
 const hide = ({ pw, ...rest }) => rest; // never send password hashes out
 const pub = (rec, req) => ({ ...hide(rec), lock: hasDocPw(rec) ? rec.lock : null, canEdit: can.edit(req, rec), canSecurity: can.security(req, rec), canDelete: can.delete(req, rec) });
+const who = (req) => auth.sessionTag(req.get('x-session') || req.ip);
 
 const wrap = (fn) => (req, res) => fn(req, res).catch((e) => {
   if (e instanceof store.StoreError) return res.status(e.status).json({ error: e.message });
@@ -108,7 +111,7 @@ app.get('/api/docs/:id', wrap(async (req, res) => {
 app.put('/api/docs/:id', wrap(async (req, res) => {
   const rec = await store.get(req.params.id);
   if (!can.edit(req, rec)) return deny(res, rec, 'edit');
-  res.json(pub(await store.save(rec.id, req.body || {}), req));
+  res.json(pub(await store.save(rec.id, req.body || {}, who(req)), req));
 }));
 
 app.delete('/api/docs/:id', wrap(async (req, res) => {
@@ -119,6 +122,26 @@ app.delete('/api/docs/:id', wrap(async (req, res) => {
   }
   await store.remove(rec.id);
   res.status(204).end();
+}));
+
+// The history also holds text that was removed since, so it is for those who may edit.
+app.get('/api/docs/:id/history', wrap(async (req, res) => {
+  const rec = await store.get(req.params.id);
+  if (!can.edit(req, rec)) return deny(res, rec, 'edit');
+  const me = who(req);
+  res.json((await history.list(rec.id)).reverse().map((v) => ({ start: v.start, end: v.end, who: v.who, mine: v.who === me })));
+}));
+
+app.get('/api/docs/:id/history/:start', wrap(async (req, res) => {
+  const rec = await store.get(req.params.id);
+  if (!can.edit(req, rec)) return deny(res, rec, 'edit');
+  res.json(await store.version(rec.id, req.params.start));
+}));
+
+app.post('/api/docs/:id/history/:start/restore', wrap(async (req, res) => {
+  const rec = await store.get(req.params.id);
+  if (!can.edit(req, rec)) return deny(res, rec, 'edit');
+  res.json(pub(await store.restore(rec.id, req.params.start, who(req)), req));
 }));
 
 app.post('/api/docs/:id/rename', wrap(async (req, res) => {

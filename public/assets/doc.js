@@ -41,8 +41,14 @@ function toast(text) {
   clearTimeout(toastT); toastT = setTimeout(() => setBanner('toast', null), 6000);
 }
 
+// a random name for this tab: the server groups the edit history by it
+const session = (() => {
+  const fresh = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+  try { return sessionStorage['dndocs:session'] ||= fresh; } catch { return fresh; }
+})();
+
 // requests carry the saved passwords' tokens; a 401 pops up the password dialog (prompt = false: stay quiet)
-const api = (path, init, prompt = true) => DnAuth.api(path, init, { docId: id, prompt });
+const api = (path, init = {}, prompt = true) => DnAuth.api(path, { ...init, headers: { ...init.headers, 'x-session': session } }, { docId: id, prompt });
 
 // ---- storage (reading positions); never throws ----
 const store = {
@@ -376,7 +382,7 @@ function applyAccess() {
   lockBtn.classList.toggle('locked', locked);
   lockBtn.title = locked ? 'Locked: click to enter the password' : 'Password protected: click for security settings';
   secBtn.hidden = !cfg.documentSecurity;
-  $('#delBtn').hidden = false;
+  $('#histBtn').hidden = $('#delBtn').hidden = false;
   setBanner('locked', locked ? (doc.lock ? "Locked: enter this document's password to edit." : 'Locked: enter the master password to edit.') : null, [{ label: 'Unlock', fn: unlockEdit }]);
 }
 
@@ -394,7 +400,7 @@ async function unlockEdit() {
   if (dirty && doc.canEdit) schedule();
 }
 
-// ---- settings menu (gear): Download > Markdown / HTML, Document security, theme, Delete ----
+// ---- settings menu (gear): Download > Markdown / HTML, Edit history, Document security, theme, Delete ----
 const subOpen = (open) => { dl.classList.toggle('open', open); dlBtn.setAttribute('aria-expanded', String(open)); };
 function openMenu(withDownload = false) {
   menu.hidden = false; gear.setAttribute('aria-expanded', 'true');
@@ -501,7 +507,7 @@ async function openDelete() {
     if (!doc.canDelete) { toast("That password doesn't allow deleting this document."); return; }
   }
   delErr.textContent = '';
-  $('#delText').textContent = `“${nameEl.value || id}” will be deleted for good.`;
+  $('#delText').textContent = `“${nameEl.value || id}” and its edit history will be deleted for good.`;
   delDlg.showModal();
 }
 $('#delForm').addEventListener('submit', async (e) => {
