@@ -93,7 +93,6 @@
   window.DnAuth = {
     api,
     unlock,
-    hasMaster: () => !!tokens.master,
     forgetMaster() {
       tokens.master = null;
       persist();

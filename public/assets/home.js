@@ -103,8 +103,6 @@ async function render() {
   (cfg.canCreate ? $('#docs') : $('#create')).before(lockbox); // in the place of what it locks
 
   $('#home').hidden = false;
-  if (cfg.canList) await renderTrash();
-  else $('#trash').hidden = true;
 }
 
 // ---- download everything ----
@@ -125,45 +123,6 @@ $('#dlAll').addEventListener('click', async ({ target: btn }) => {
   }
   btn.disabled = false;
 });
-
-// ---- recently deleted ----
-async function renderTrash() {
-  const r = await DnAuth.api('/api/trash', {}, { prompt: false });
-  const docs = r.ok ? await r.json() : [];
-  $('#trash').hidden = !docs.length;
-  $('#trashError').textContent = '';
-  $('#deleted').replaceChildren(...docs.map(deletedRow));
-}
-
-function deletedRow(d) {
-  const call = async (path, init) => {
-    const r = await DnAuth.api(`/api/trash/${d.key}${path}`, init, { docId: d.id }).catch(() => null);
-    if (!r?.ok) {
-      const b = await r?.json().catch(() => null);
-      $('#trashError').textContent = b?.error || "That didn't work. Please try again.";
-      return;
-    }
-    const b = r.status === 204 ? {} : await r.json();
-    if (b.token) DnAuth.setDoc(b.id, b.token);
-    render();
-  };
-  const restore = el('button', { textContent: 'Restore', onclick: () => call('/restore', { method: 'POST' }) });
-  const forget = el('button', { textContent: 'Delete for good' });
-  forget.onclick = () => {
-    forget.textContent = 'Really? This cannot be undone';
-    forget.className = 'danger';
-    forget.onclick = () => call('', { method: 'DELETE' });
-    forget.onblur = renderTrash; // changed their mind
-  };
-  return el(
-    'li',
-    { className: 'gone' },
-    el('span', { className: 't', textContent: d.name || d.id }),
-    el('span', { className: 'i', textContent: `/${d.id}` }),
-    el('span', { className: 'd', textContent: new Date(d.deleted).toLocaleDateString() }),
-    el('span', { className: 'btns' }, restore, forget),
-  );
-}
 
 $('#unlock').addEventListener('click', async () => {
   if (await DnAuth.unlock()) render();

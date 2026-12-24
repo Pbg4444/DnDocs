@@ -70,7 +70,6 @@ app.use(
 // ---- who may do what ----
 // The master password opens everything. A document's own password (when document security is on)
 // replaces the global "editing needs a password" rule for that document.
-const hasMaster = !!S.master_password;
 app.use('/api', (req, res, next) => {
   req.grants = auth.grants(req.get('x-auth'));
   res.set('Cache-Control', 'no-store');
@@ -86,8 +85,7 @@ const can = {
   edit: (req, rec) => isMaster(req) || (hasDocPw(rec) ? docGrant(req, rec) : !S.ask_password_for_editing_docs),
   // whoever may edit, except that a document's first password can be reserved for the master password
   security: (req, rec) =>
-    can.edit(req, rec) &&
-    (isMaster(req) || hasDocPw(rec) || !hasMaster || !S.ask_password_for_editing_document_security),
+    can.edit(req, rec) && (isMaster(req) || hasDocPw(rec) || !S.ask_password_for_editing_document_security),
   delete: (req, rec) =>
     isMaster(req) || docGrant(req, rec) || (!S.ask_password_for_deleting_docs && can.edit(req, rec)),
 };
@@ -98,16 +96,12 @@ const DENIED = {
   edit: 'A password is needed to edit.',
   security: 'A password is needed to change security settings.',
   delete: 'A password is needed to delete documents.',
+  trash: 'Deleted documents need the master password.',
 };
 // 401 tells the page which password to ask for: the document's own, or the master password
 function deny(res, rec, what) {
   const needs = rec && hasDocPw(rec) ? 'doc' : 'master';
   return res.status(401).json({ error: DENIED[what], needs, id: rec?.id, what });
-}
-
-function denyDelete(res, rec) {
-  if (hasMaster || hasDocPw(rec)) return deny(res, rec, 'delete');
-  return res.status(403).json({ error: 'Deleting needs a password, and this document has none.' });
 }
 
 const hide = ({ pw, ...rest }) => rest; // never send password hashes out
@@ -144,7 +138,6 @@ app.get('/api/config', (req, res) =>
   res.json({
     documentSecurity: S.document_specific_security,
     imageMb: limits.image_size_mb,
-    hasMaster,
     canCreate: can.create(req),
     canList: can.list(req),
     isMaster: isMaster(req),
@@ -166,12 +159,9 @@ app.post(
     };
     if (auth.isMasterPassword(password)) return right({ kind: 'master', token: auth.masterToken() });
     if (id && S.document_specific_security) {
-      // also the password of a deleted document, to restore it
-      const live = await store.get(String(id)).catch(() => null);
-      const gone = (await trash.list()).filter((d) => d.id === id).slice(0, 3);
-      for (const rec of [live, ...gone])
-        if (rec?.pw && (await auth.check(password, rec.pw)))
-          return right({ kind: 'doc', id: rec.id, token: auth.docToken(rec.id, rec.pw) });
+      const rec = await store.get(String(id)).catch(() => null);
+      if (rec?.pw && (await auth.check(password, rec.pw)))
+        return right({ kind: 'doc', id: rec.id, token: auth.docToken(rec.id, rec.pw) });
     }
     res.status(403).json({ error: 'Wrong password.' });
   }),
@@ -246,38 +236,34 @@ app.delete(
   '/api/docs/:id',
   wrap(async (req, res) => {
     const rec = await store.get(req.params.id);
-    if (!can.delete(req, rec)) return denyDelete(res, rec);
+    if (!can.delete(req, rec)) return deny(res, rec, 'delete');
     await store.remove(rec.id);
     res.status(204).end();
   }),
 );
 
-// ---- trash: whoever sees the list sees what was deleted from it, whoever may delete may restore ----
+// ---- trash: only for the master password ----
 app.get(
   '/api/trash',
   wrap(async (req, res) => {
-    if (!can.list(req)) return deny(res, null, 'list');
-    const docs = (await trash.list()).filter((d) => can.view(req, d));
-    res.json(docs.map(({ key, id, name, deleted }) => ({ key, id, name, deleted })));
+    if (!isMaster(req)) return deny(res, null, 'trash');
+    res.json((await trash.list()).map(({ key, id, name, deleted }) => ({ key, id, name, deleted })));
   }),
 );
 
 app.post(
   '/api/trash/:key/restore',
   wrap(async (req, res) => {
-    const rec = await store.deleted(req.params.key);
-    if (!can.delete(req, rec)) return denyDelete(res, rec);
-    const back = await store.undelete(rec.key);
-    res.json({ id: back.id, ...(docGrant(req, rec) && { token: auth.docToken(back.id, rec.pw) }) });
+    if (!isMaster(req)) return deny(res, null, 'trash');
+    res.json({ id: (await store.undelete(req.params.key)).id });
   }),
 );
 
 app.delete(
   '/api/trash/:key',
   wrap(async (req, res) => {
-    const rec = await store.deleted(req.params.key);
-    if (!can.delete(req, rec)) return denyDelete(res, rec);
-    await store.purge(rec.key);
+    if (!isMaster(req)) return deny(res, null, 'trash');
+    await store.purge(req.params.key);
     res.status(204).end();
   }),
 );
@@ -411,6 +397,7 @@ app.put(
 );
 
 app.get('/', (req, res) => res.sendFile(path.join(root, 'public/home.html')));
+app.get('/trash', (req, res) => res.sendFile(path.join(root, 'public/trash.html')));
 // /<id> is always the editor shell; it asks the API whether the doc exists and what you may do
 app.get(
   '/:id',

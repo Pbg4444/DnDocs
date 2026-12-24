@@ -29,6 +29,7 @@ export default [
   browser('theme'),
   browser('auth', common),
   browser('home', page),
+  browser('trash', page),
   browser('markdown', common),
   { files: ['public/assets/markdown.js'], rules: { 'no-unused-vars': ['error', { vars: 'local' }] } },
   browser('doc', { ...page, ...names('DnDEditor addImages colorCode createMarkdown headingId') }),

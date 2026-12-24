@@ -4,14 +4,16 @@ Anonymous markdown pad: one doc per URL (`/<id>`), plain-text editor, split/view
 
     npm ci && npm start        # http://localhost:3000
 
-Env: `PORT`, `DATA_DIR` (default `./data`), `CONFIG` (default `./config.yaml`), `MASTER_PASSWORD` (instead of writing it in the config file), `TRUST_PROXY`, `FRAME_ANCESTORS` (space-separated origins allowed to embed; unset = anyone).
+The server needs a master password to start. `config.yaml` comes with the placeholder `admin`: change it, or set `MASTER_PASSWORD`.
+
+Env: `PORT`, `DATA_DIR` (default `./data`), `CONFIG` (default `./config.yaml`), `MASTER_PASSWORD` (wins over the one in the config file), `TRUST_PROXY`, `FRAME_ANCESTORS` (space-separated origins allowed to embed; unset = anyone).
 
 With Docker:
 
     docker build -t dndocs .
-    docker run -d --name dndocs -p 3000:3000 -v dndocs:/data dndocs
+    docker run -d --name dndocs -p 3000:3000 -v dndocs:/data -e MASTER_PASSWORD=… dndocs
 
-Documents are kept in the `dndocs` volume. Add `-e MASTER_PASSWORD=…` for a master password, and `-v ./config.yaml:/app/config.yaml:ro` for your own settings. With a reverse proxy in front, add `-e TRUST_PROXY=uniquelocal`, so that the limits count visitors and not the proxy.
+Documents are kept in the `dndocs` volume. Add `-v ./config.yaml:/app/config.yaml:ro` for your own settings. With a reverse proxy in front, add `-e TRUST_PROXY=uniquelocal`, so that the limits count visitors and not the proxy.
 
 ## URLs
 
@@ -63,27 +65,26 @@ Paste an image, drop it into the editor, or use the gear menu > Insert image (ph
 
 ## Deleting and renaming
 
-- A deleted document goes to the trash, with its history. "Recently deleted" on the homepage restores it for 30 days, or deletes it for good. Whoever sees the document list sees the trash; whoever may delete a document may restore it. If the id was taken in the meantime, the document comes back with a number added.
+- A deleted document goes to the trash, with its history, for 30 days. `/trash` lists what is there, restores it or deletes it for good. It needs the master password and nothing links to it. If the id was taken in the meantime, the document comes back with a number added.
 - When a document's id changes, its old address leads to the new one, embeds included. "Stop that", offered right after the change, ends it; so does creating a new document with the old id.
 
 ## Security (`config.yaml`)
 
 Everything is optional; the defaults leave the site fully open, as before. Restart after editing.
 
-| option                                       | default | meaning                                                                                                                                                                      |
-| -------------------------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `master_password`                            | empty   | One password that unlocks everything, including every document's own password                                                                                                |
-| `ask_password_for_creating_docs`             | false   | Creating documents needs the master password                                                                                                                                 |
-| `ask_password_for_editing_docs`              | false   | Editing any document needs the master password                                                                                                                               |
-| `ask_password_for_viewing_homepage`          | false   | The list of documents on the homepage needs the master password. Creating documents has its own option                                                                       |
-| `ask_password_for_deleting_docs`             | true    | Deleting a document needs the master password or that document's own password; with neither set, it cannot be deleted from the browser. `false`: whoever can edit can delete |
-| `document_specific_security`                 | true    | Documents can have their own password (gear menu > Document security)                                                                                                        |
-| `ask_password_for_editing_document_security` | true    | Changing a document's security needs the master password, or that document's own password once it has one                                                                    |
+| option                                       | default | meaning                                                                                                                                                                           |
+| -------------------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `master_password`                            | `admin` | One password that unlocks everything, including every document's own password and the trash. Required; `admin` is a placeholder to change                                         |
+| `ask_password_for_creating_docs`             | false   | Creating documents needs the master password                                                                                                                                      |
+| `ask_password_for_editing_docs`              | false   | Editing any document needs the master password                                                                                                                                    |
+| `ask_password_for_viewing_homepage`          | false   | The list of documents on the homepage needs the master password. Creating documents has its own option                                                                            |
+| `ask_password_for_deleting_docs`             | true    | Deleting a document needs the master password or that document's own password. `false`: whoever can edit can delete. Restoring always needs the master password                   |
+| `document_specific_security`                 | true    | Documents can have their own password (gear menu > Document security)                                                                                                             |
+| `ask_password_for_editing_document_security` | true    | Changing a document's security needs that document's own password or the master password, so only the latter can set a first one. `false`: whoever can edit can set the first one |
 
 - The **list of documents** reveals ids and names. It is open to everyone unless `ask_password_for_viewing_homepage` is on; documents locked for viewing are left out of an open list, except for the master password.
 - A document password protects **editing** (anyone can still read) or **viewing and editing**.
 - A document's own password replaces `ask_password_for_editing_docs` for that document; the master password always works.
-- `ask_password_for_creating_docs`, `ask_password_for_editing_docs` and `ask_password_for_viewing_homepage` need `master_password`; the server refuses to start otherwise rather than quietly staying open.
 - Passwords are checked on the server (document passwords are stored as scrypt hashes in the document's front matter). A correct password gives the browser a signed token, kept in `localStorage`; changing a password signs everyone out of that document. After 8 wrong passwords an IP waits 10 minutes. Behind nginx, `X-Forwarded-For` is trusted from localhost (`TRUST_PROXY` to change).
 - `data/.secret` holds the token signing key. Keep `data/` and `config.yaml` private. Serve over HTTPS: passwords are sent to the server when you unlock.
 

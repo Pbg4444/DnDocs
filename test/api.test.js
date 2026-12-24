@@ -30,8 +30,11 @@ function launch(t, security, limits, env) {
   return { child, data, exited, stderr: () => stderr };
 }
 
+// Most tests give documents a password without the master password, which is not the default.
+const RELAXED = { master_password: 'master', ask_password_for_editing_document_security: false };
+
 async function serve(t, security, limits, env) {
-  const { child, data, exited, stderr } = launch(t, security, limits, env);
+  const { child, data, exited, stderr } = launch(t, { ...RELAXED, ...security }, limits, env);
   const base = await Promise.race([
     new Promise((resolve) =>
       child.stdout.on('data', (d) => {
@@ -70,7 +73,7 @@ test('create, read, save, rename', async (t) => {
   assert.deepEqual([made.body.id, made.body.name, made.body.content, made.body.canEdit], ['my-doc', 'Name', '', true]);
   assert.match((await call('POST', '/api/docs', {})).body.id, /^[a-z0-9]{8}$/);
   assert.equal(await status('POST', '/api/docs', { id: 'my-doc' }), 409);
-  for (const id of ['api', '-x', 'a', 'a_b', 'x'.repeat(65)])
+  for (const id of ['api', 'trash', '-x', 'a', 'a_b', 'x'.repeat(65)])
     assert.equal(await status('POST', '/api/docs', { id }), 400, id);
 
   const saved = await call('PUT', '/api/docs/my-doc', { content: '---\nname: x\n---\nbody', rev: made.body.rev });
@@ -82,7 +85,7 @@ test('create, read, save, rename', async (t) => {
 
 test('pages', async (t) => {
   const { call } = await serve(t);
-  for (const url of ['/', '/any-doc', '/assets/doc.js', '/vendor/markdown-it/markdown-it.min.js'])
+  for (const url of ['/', '/trash', '/any-doc', '/assets/doc.js', '/vendor/markdown-it/markdown-it.min.js'])
     assert.equal((await call('GET', url)).status, 200, url);
   assert.equal((await call('GET', '/Any-Doc?embed')).location, '/any-doc?embed');
   assert.equal((await call('GET', '/bad_id')).status, 404);
@@ -144,7 +147,6 @@ test('document passwords', async (t) => {
 
 test('master password options', async (t) => {
   const { status, token } = await serve(t, {
-    master_password: 'master',
     ask_password_for_creating_docs: true,
     ask_password_for_editing_docs: true,
   });
@@ -166,7 +168,6 @@ test('creating documents and listing them are locked separately', async (t) => {
     [true, true],
   ]) {
     const { call, status, token } = await serve(t, {
-      master_password: 'master',
       ask_password_for_creating_docs: creating,
       ask_password_for_viewing_homepage: listing,
     });
@@ -186,7 +187,7 @@ test('creating documents and listing them are locked separately', async (t) => {
 });
 
 test('an open list leaves out view-locked documents, except for the master password', async (t) => {
-  const { call, token } = await serve(t, { master_password: 'master' });
+  const { call, token } = await serve(t);
   const master = { token: await token('master') };
   await call('POST', '/api/docs', { id: 'hidden' });
   await call('PUT', '/api/docs/hidden/security', { password: 'secret', lock: 'view' }, master);
@@ -216,7 +217,7 @@ test('deleting needs a password by default', async (t) => {
   const { call, status, data } = await serve(t);
   await call('POST', '/api/docs', { id: 'doc' });
   await call('PUT', '/api/docs/doc', { content: 'text', force: true });
-  assert.equal(await status('DELETE', '/api/docs/doc'), 403, 'no password exists that could allow it');
+  assert.equal(await status('DELETE', '/api/docs/doc'), 401);
   const { token } = (await call('PUT', '/api/docs/doc/security', { password: 'secret' })).body;
   assert.equal(await status('DELETE', '/api/docs/doc'), 401);
   assert.equal(await status('DELETE', '/api/docs/doc', undefined, { token }), 204);
@@ -226,7 +227,7 @@ test('deleting needs a password by default', async (t) => {
 });
 
 test('deleting with a master password, and with the option off', async (t) => {
-  const locked = await serve(t, { master_password: 'master' });
+  const locked = await serve(t);
   await locked.call('POST', '/api/docs', { id: 'doc' });
   assert.equal(await locked.status('DELETE', '/api/docs/doc'), 401);
   assert.equal(await locked.status('DELETE', '/api/docs/doc', undefined, { token: await locked.token('master') }), 204);
@@ -239,58 +240,75 @@ test('deleting with a master password, and with the option off', async (t) => {
   assert.equal(await open.status('DELETE', '/api/docs/own'), 401, 'whoever cannot edit cannot delete');
 });
 
-test('trash: list, restore, delete for good', async (t) => {
-  const { call, status, data } = await serve(t, { ask_password_for_deleting_docs: false });
-  const make = async (id, content) => {
-    await call('POST', '/api/docs', { id, name: `Name of ${id}` });
-    await call('PUT', `/api/docs/${id}`, { content, force: true });
-  };
-  await make('doc', 'first');
-  await call('DELETE', '/api/docs/doc');
-  const [entry, ...rest] = (await call('GET', '/api/trash')).body;
-  assert.deepEqual([entry.id, entry.name, rest.length], ['doc', 'Name of doc', 0]);
-
-  assert.deepEqual((await call('POST', `/api/trash/${entry.key}/restore`)).body, { id: 'doc' });
-  assert.equal((await call('GET', '/api/docs/doc')).body.content, 'first');
-  assert.equal((await call('GET', '/api/docs/doc/history')).body.length, 1, 'with its history');
-  assert.deepEqual((await call('GET', '/api/trash')).body, []);
-
-  await call('DELETE', '/api/docs/doc');
-  await make('doc', 'second');
-  const [{ key }] = (await call('GET', '/api/trash')).body;
-  assert.equal((await call('POST', `/api/trash/${key}/restore`)).body.id, 'doc-2', 'the id was taken');
-  assert.equal((await call('GET', '/api/docs/doc')).body.content, 'second');
-  assert.equal((await call('GET', '/api/docs/doc-2')).body.content, 'first');
-
-  await call('DELETE', '/api/docs/doc');
-  const [last] = (await call('GET', '/api/trash')).body;
-  assert.equal(await status('DELETE', `/api/trash/${last.key}`), 204);
-  assert.equal(await status('POST', `/api/trash/${last.key}/restore`), 404);
-  assert.deepEqual(fs.readdirSync(path.join(data, '.trash')), []);
-  for (const bad of ['x', '1-', '..%2f..', `1-..%2fdoc`])
-    assert.equal(await status('DELETE', `/api/trash/${bad}`), 404, bad);
+test('the first password of a document needs the master password by default', async (t) => {
+  const { call, status, token } = await serve(t, { ask_password_for_editing_document_security: true });
+  await call('POST', '/api/docs', { id: 'doc' });
+  assert.equal(await status('PUT', '/api/docs/doc/security', { password: 'secret' }), 401);
+  const master = await token('master');
+  assert.equal(await status('PUT', '/api/docs/doc/security', { password: 'secret' }, { token: master }), 200);
+  const own = await token('secret', 'doc');
+  assert.equal(await status('PUT', '/api/docs/doc/security', { password: 'changed' }, { token: own }), 200);
 });
 
-test('trash: only for those who may see and delete the document', async (t) => {
-  const { call, status, token } = await serve(t);
-  for (const lock of ['edit', 'view']) {
-    await call('POST', '/api/docs', { id: lock });
-    const own = (await call('PUT', `/api/docs/${lock}/security`, { password: 'secret', lock })).body;
-    assert.equal(await status('DELETE', `/api/docs/${lock}`, undefined, { token: own.token }), 204);
+test('trash: list, restore, delete for good', async (t) => {
+  const { call, token, data } = await serve(t);
+  const master = { token: await token('master') };
+  const as = (method, url, body) => call(method, url, body, master);
+  const make = async (id, content) => {
+    await as('POST', '/api/docs', { id, name: `Name of ${id}` });
+    await as('PUT', `/api/docs/${id}`, { content, force: true });
+  };
+  await make('doc', 'first');
+  await as('DELETE', '/api/docs/doc');
+  const [entry, ...rest] = (await as('GET', '/api/trash')).body;
+  assert.deepEqual([entry.id, entry.name, rest.length], ['doc', 'Name of doc', 0]);
+
+  assert.deepEqual((await as('POST', `/api/trash/${entry.key}/restore`)).body, { id: 'doc' });
+  assert.equal((await as('GET', '/api/docs/doc')).body.content, 'first');
+  assert.equal((await as('GET', '/api/docs/doc/history')).body.length, 1, 'with its history');
+  assert.deepEqual((await as('GET', '/api/trash')).body, []);
+
+  await as('DELETE', '/api/docs/doc');
+  await make('doc', 'second');
+  const [{ key }] = (await as('GET', '/api/trash')).body;
+  assert.equal((await as('POST', `/api/trash/${key}/restore`)).body.id, 'doc-2', 'the id was taken');
+  assert.equal((await as('GET', '/api/docs/doc')).body.content, 'second');
+  assert.equal((await as('GET', '/api/docs/doc-2')).body.content, 'first');
+
+  await as('DELETE', '/api/docs/doc');
+  const [last] = (await as('GET', '/api/trash')).body;
+  assert.equal((await as('DELETE', `/api/trash/${last.key}`)).status, 204);
+  assert.equal((await as('POST', `/api/trash/${last.key}/restore`)).status, 404);
+  assert.deepEqual(fs.readdirSync(path.join(data, '.trash')), []);
+  for (const bad of ['x', '1-', '..%2f..', `1-..%2fdoc`])
+    assert.equal((await as('DELETE', `/api/trash/${bad}`)).status, 404, bad);
+});
+
+test('trash: only for the master password, whoever deleted the document', async (t) => {
+  const { call, status, token } = await serve(t, { ask_password_for_deleting_docs: false });
+  await call('POST', '/api/docs', { id: 'open' });
+  assert.equal(await status('DELETE', '/api/docs/open'), 204);
+  await call('POST', '/api/docs', { id: 'own' });
+  const own = (await call('PUT', '/api/docs/own/security', { password: 'secret', lock: 'view' })).body.token;
+  assert.equal(await status('DELETE', '/api/docs/own', undefined, { token: own }), 204);
+  assert.equal(await status('POST', '/api/auth', { password: 'secret', id: 'own' }), 403, 'its password is gone too');
+
+  const master = await token('master');
+  const list = await call('GET', '/api/trash', undefined, { token: master });
+  assert.deepEqual(list.body.map((d) => d.id).sort(), ['open', 'own']);
+  assert.doesNotMatch(list.text, /scrypt/);
+  for (const as of [undefined, { token: own }]) {
+    const refused = await call('GET', '/api/trash', undefined, as);
+    assert.deepEqual([refused.status, refused.body.needs], [401, 'master']);
+    for (const { key } of list.body) {
+      assert.equal(await status('POST', `/api/trash/${key}/restore`, undefined, as), 401);
+      assert.equal(await status('DELETE', `/api/trash/${key}`, undefined, as), 401);
+    }
   }
-  const seen = (await call('GET', '/api/trash')).body;
-  assert.deepEqual(
-    seen.map((d) => d.id),
-    ['edit'],
-    'view-locked documents are not listed',
-  );
-  assert.doesNotMatch(JSON.stringify(seen), /scrypt/);
-  assert.equal(await status('POST', `/api/trash/${seen[0].key}/restore`), 401);
-  assert.equal(await status('DELETE', `/api/trash/${seen[0].key}`), 401);
-  const own = await token('secret', 'edit');
-  const back = await call('POST', `/api/trash/${seen[0].key}/restore`, undefined, { token: own });
-  assert.equal(back.body.id, 'edit');
-  assert.equal(await status('PUT', '/api/docs/edit', { content: 'x', force: true }, { token: back.body.token }), 200);
+  const { key } = list.body.find((d) => d.id === 'own');
+  assert.equal(await status('POST', `/api/trash/${key}/restore`, undefined, { token: master }), 200);
+  assert.equal(await status('GET', '/api/docs/own'), 401, 'comes back as locked as it was');
+  assert.equal(await status('GET', '/api/docs/own', undefined, { token: own }), 200);
 });
 
 test('asking for a newer version only', async (t) => {
@@ -325,7 +343,7 @@ test('old addresses lead to a renamed document', async (t) => {
 });
 
 test('search', async (t) => {
-  const { call, token } = await serve(t, { master_password: 'master' });
+  const { call, token } = await serve(t);
   const master = await token('master');
   const make = async (id, name, content, lock) => {
     await call('POST', '/api/docs', { id, name });
@@ -367,7 +385,7 @@ test('links between documents', async (t) => {
   assert.deepEqual(await from('others'), []);
   assert.equal(await status('GET', '/api/docs/hidden/links'), 401);
 
-  const closed = await serve(t, { master_password: 'master', ask_password_for_viewing_homepage: true });
+  const closed = await serve(t, { ask_password_for_viewing_homepage: true });
   for (const id of ['aa', 'bb']) await closed.call('POST', '/api/docs', { id });
   await closed.call('PUT', '/api/docs/bb', { content: '[[aa]]', force: true });
   assert.deepEqual((await closed.call('GET', '/api/docs/aa/links')).body, [], 'no names when the list is locked');
@@ -395,7 +413,7 @@ test('download everything', async (t) => {
   assert.deepEqual(Object.keys(files).sort(), ['doc.md', url.slice(1)]);
   assert.equal(String(files['doc.md']), `---\nname: "Name é"\n---\ntext ![x](${url.slice(1)})`);
 
-  const closed = await serve(t, { master_password: 'master', ask_password_for_viewing_homepage: true });
+  const closed = await serve(t, { ask_password_for_viewing_homepage: true });
   assert.equal(await closed.status('GET', '/api/export'), 401);
   assert.equal(await status('GET', '/api/export'), 200);
 });
@@ -424,7 +442,7 @@ function unzip(zip) {
 test('images: upload, types, limits, cleaning up', async (t) => {
   const { call, status, data, base } = await serve(
     t,
-    { master_password: 'master', ask_password_for_deleting_docs: false },
+    { ask_password_for_deleting_docs: false },
     { image_size_mb: 0.001, images_per_hour: 4, images_total_mb: 0.002 },
   );
   const PNG = Buffer.from('89504e470d0a1a0a00000000', 'hex');
@@ -467,8 +485,8 @@ test('images: upload, types, limits, cleaning up', async (t) => {
   await call('PUT', '/api/docs/other', { content: `![](${base}${third})`, force: true });
   await call('DELETE', '/api/docs/doc');
   assert.equal(await status('GET', url), 200, 'still there while it can be restored');
-  const [{ key }] = (await call('GET', '/api/trash')).body;
-  await call('DELETE', `/api/trash/${key}`);
+  const [{ key }] = (await call('GET', '/api/trash', undefined, { token })).body;
+  await call('DELETE', `/api/trash/${key}`, undefined, { token });
   assert.deepEqual(
     [await status('GET', url), await status('GET', second), await status('GET', third)],
     [404, 404, 200],
@@ -477,7 +495,7 @@ test('images: upload, types, limits, cleaning up', async (t) => {
 });
 
 test('images: need the right to edit, and can be off', async (t) => {
-  const locked = await serve(t, { master_password: 'master', ask_password_for_editing_docs: true });
+  const locked = await serve(t, { ask_password_for_editing_docs: true });
   await locked.call('POST', '/api/docs', { id: 'doc' });
   assert.equal(await locked.status('POST', '/api/docs/doc/images'), 401);
   const off = await serve(t, {}, { image_size_mb: 0 });
@@ -563,9 +581,22 @@ test('the master password can come from the environment', async (t) => {
   assert.equal(await status('POST', '/api/docs', {}, { token: await token('from-env') }), 201);
 });
 
+test('the config.yaml that comes with it starts, and warns about the placeholder password', async (t) => {
+  const { child, stderr } = launch(t, {}, {}, { CONFIG: path.join(root, 'config.yaml') });
+  await new Promise((resolve) => child.stdout.once('data', resolve));
+  assert.match(stderr(), /still "admin"/);
+});
+
+test('without a config file it does not start', async (t) => {
+  const { exited, stderr } = launch(t, {}, {}, { CONFIG: 'missing.yaml' });
+  assert.equal(await exited, 1);
+  assert.match(stderr(), /no master password/);
+});
+
 test('config mistakes stop the server', async (t) => {
   for (const [security, message] of [
-    [{ ask_password_for_creating_docs: true }, /master_password is empty/],
+    [{}, /no master password/],
+    [{ master_password: '  ' }, /no master password/],
     [{ ask_password_for_deleting_docs: 'yes' }, /must be true or false/],
     [{ master_password: true }, /must be text/],
   ]) {
