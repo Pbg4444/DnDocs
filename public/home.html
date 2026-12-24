@@ -43,7 +43,9 @@
           <h2>Documents</h2>
           <span class="actions"
             ><button class="linkish" id="dlAll" hidden>Download all</button
-            ><button class="linkish" id="relock" title="Forget the master password on this browser">Lock</button></span
+            ><button class="linkish" id="relock" title="Forget the master password on this browser" hidden>
+              Lock
+            </button></span
           >
         </div>
         <input
@@ -54,9 +56,10 @@
           aria-label="Search documents"
           autocomplete="off"
           maxlength="200"
+          hidden
         />
         <ul class="docs" id="docs"></ul>
-        <div class="lockbox" id="lockbox">
+        <div class="lockbox" id="lockbox" hidden>
           <button class="lockbig" id="unlock" title="Enter the master password" aria-label="Enter the master password">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <rect x="5" y="11" width="14" height="9" rx="2" />

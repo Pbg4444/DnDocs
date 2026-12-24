@@ -1,25 +1,25 @@
 // The trash (/trash): deleted documents, to restore or delete for good. Only for the master password.
 async function render() {
-  const r = await DnAuth.api('/api/trash', {}, { prompt: false }).catch(() => null);
-  if (r?.status === 401) DnAuth.forgetMaster(); // stale token
-  const docs = r?.ok ? await r.json() : null;
-  $('#lockbox').hidden = r?.status !== 401;
-  $('#trash').hidden = r?.status === 401;
-  $('#error').textContent = !r || (!r.ok && r.status !== 401) ? "Couldn't load the trash. Please try again." : '';
-  $('#deleted').replaceChildren(
-    ...(docs?.length
-      ? docs.map(row)
-      : [el('li', { className: 'empty', textContent: docs ? 'The trash is empty.' : '' })]),
-  );
+  const r = await DnAuth.api('/api/trash', {}, { prompt: false });
+  const locked = r.status === 401,
+    b = await r.json();
+  if (locked) DnAuth.forgetMaster(); // stale token
+  $('#lockbox').hidden = !locked;
+  $('#trash').hidden = !r.ok;
+  $('#error').textContent = r.ok || locked ? '' : b.error;
+  if (r.ok)
+    $('#deleted').replaceChildren(
+      ...(b.length ? b.map(row) : [el('li', { className: 'empty', textContent: 'The trash is empty.' })]),
+    );
 }
 
 function row(d) {
   const call = async (path, method) => {
     $('#info').replaceChildren();
-    const r = await DnAuth.api(`/api/trash/${d.key}${path}`, { method }).catch(() => null);
-    const b = r && r.status !== 204 ? await r.json().catch(() => null) : null;
+    const r = await DnAuth.api(`/api/trash/${d.key}${path}`, { method });
+    const b = r.status !== 204 && (await r.json());
     await render();
-    if (!r?.ok) $('#error').textContent = b?.error || "That didn't work. Please try again.";
+    if (!r.ok) $('#error').textContent = b.error;
     else if (b) $('#info').replaceChildren('Restored: ', el('a', { href: `/${b.id}`, textContent: `/${b.id}` }));
   };
   const restore = el('button', { textContent: 'Restore', onclick: () => call('/restore', 'POST') });

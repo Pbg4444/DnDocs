@@ -9,22 +9,17 @@ $('#create').addEventListener('submit', async (e) => {
     err = $('#error');
   err.textContent = '';
   btn.disabled = true;
-  let b;
-  try {
-    const r = await DnAuth.api(
-      '/api/docs',
-      json('POST', { name: $('#name').value.trim() || 'Untitled', id: $('#id').value }),
-    );
-    b = await r.json();
-    if (r.ok) {
-      $('#create').reset();
-      justCreated.note(b.id);
-      location.href = `/${b.id}`;
-      return;
-    } // the button stays off until the page is gone
-  } catch {}
-  err.textContent = b?.error || "Couldn't create the document. Please try again.";
-  btn.disabled = false;
+  const name = $('#name').value.trim() || 'Untitled';
+  const r = await DnAuth.api('/api/docs', json('POST', { name, id: $('#id').value }));
+  const b = await r.json();
+  if (!r.ok) {
+    err.textContent = b.error;
+    btn.disabled = false;
+    return;
+  }
+  $('#create').reset();
+  justCreated.note(b.id);
+  location.href = `/${b.id}`; // the button stays off until the page is gone
 });
 // Back can bring this page back exactly as it was left: with the button still off, and an old list
 addEventListener('pageshow', (e) => {
@@ -71,10 +66,8 @@ function marked(text) {
 async function renderList() {
   const mine = ++asked; // a slow answer must not replace a later one
   const q = query();
-  const r = await DnAuth.api(`/api/docs${q ? `?q=${encodeURIComponent(q)}` : ''}`, {}, { prompt: false }).catch(
-    () => null,
-  );
-  const docs = r?.ok ? await r.json() : null;
+  const r = await DnAuth.api(`/api/docs${q ? `?q=${encodeURIComponent(q)}` : ''}`, {}, { prompt: false });
+  const docs = r.ok ? await r.json() : null;
   if (mine !== asked) return;
   if (!q) searchEl.hidden = $('#dlAll').hidden = !docs?.length;
   const nothing = !docs ? "Couldn't load the documents." : q ? 'Nothing found.' : 'No documents yet.';
@@ -88,7 +81,14 @@ searchEl.addEventListener('input', () => {
 });
 
 async function render() {
-  const cfg = await (await DnAuth.api('/api/config')).json(); // what this browser may do, given its saved password
+  const r = await DnAuth.api('/api/config'); // what this browser may do, given its saved password
+  const cfg = await r.json();
+  $('#error').textContent = r.ok ? '' : cfg.error;
+  if (r.ok) await show(cfg);
+  $('#home').hidden = false;
+}
+
+async function show(cfg) {
   if (!cfg.isMaster) DnAuth.forgetMaster(); // stale token
   if (!cfg.canList) searchEl.hidden = $('#dlAll').hidden = true;
   if (cfg.canList) await renderList();
@@ -102,8 +102,6 @@ async function render() {
   lockbox.hidden = cfg.canCreate && cfg.canList;
   $('#lockText').textContent = cfg.canList ? 'Creating documents is locked' : 'Documents are locked';
   (cfg.canCreate ? $('#docs') : $('#create')).before(lockbox); // in the place of what it locks
-
-  $('#home').hidden = false;
 }
 
 // ---- download everything ----

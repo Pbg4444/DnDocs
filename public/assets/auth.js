@@ -1,24 +1,35 @@
 // Client side of the password feature: tokens kept in localStorage, one shared password dialog,
 // and api() which sends the tokens and asks for a password when the server answers 401.
+// api() never fails: without a proper answer it makes one up, so that `error` always says what went wrong.
 (() => {
   const KEY = 'dndocs:auth';
-  let tokens = { master: null, docs: {} };
-  try {
-    const v = JSON.parse(localStorage.getItem(KEY));
-    if (v && typeof v === 'object') tokens = { master: v.master || null, docs: v.docs || {} };
-  } catch {}
-  const persist = () => {
+  let tokens = { master: null, docs: {} }; // also when the browser does not let us store them
+  function load() {
+    // each time they are needed: another tab may have changed them
+    try {
+      const v = JSON.parse(localStorage.getItem(KEY));
+      if (v && typeof v === 'object') tokens = { master: v.master || null, docs: v.docs || {} };
+    } catch {}
+    return tokens;
+  }
+  function change(fn) {
+    fn(load());
     try {
       localStorage.setItem(KEY, JSON.stringify(tokens));
     } catch {}
-  };
-  const header = (docId) => [tokens.master, docId && tokens.docs[docId]].filter(Boolean).join(',');
-  const send = (path, init = {}, docId) => {
-    const headers = new Headers(init.headers || {});
-    const h = header(docId);
-    if (h) headers.set('x-auth', h);
-    return fetch(path, { ...init, headers });
-  };
+  }
+
+  async function send(path, init = {}, docId) {
+    const headers = new Headers(init.headers || {}),
+      { master, docs } = load(),
+      auth = [master, docId && docs[docId]].filter(Boolean).join(',');
+    if (auth) headers.set('x-auth', auth);
+    const r = await fetch(path, { ...init, headers }).catch(() => null);
+    if (r?.ok || r?.headers.get('content-type')?.includes('json')) return r;
+    // no connection, or a proxy in front that answers instead of the server
+    const error = r ? `The server answered with an error (${r.status}).` : "Can't reach the server. Please try again.";
+    return new Response(JSON.stringify({ error }), { status: r?.status || 503 });
+  }
 
   let dlg,
     pending = null;
@@ -58,16 +69,17 @@
       form.onsubmit = async (e) => {
         e.preventDefault();
         err.textContent = '';
-        const r = await fetch('/api/auth', json('POST', { password: input.value, id }));
-        const b = await r.json().catch(() => ({}));
+        const r = await send('/api/auth', json('POST', { password: input.value, id }));
+        const b = await r.json();
         if (!r.ok) {
-          err.textContent = b.error || 'Wrong password.';
+          err.textContent = b.error;
           input.select();
           return;
         }
-        if (b.kind === 'master') tokens.master = b.token;
-        else tokens.docs[b.id] = b.token;
-        persist();
+        change((t) => {
+          if (b.kind === 'master') t.master = b.token;
+          else t.docs[b.id] = b.token;
+        });
         finish(true);
       };
       dlg.showModal();
@@ -81,10 +93,7 @@
   async function api(path, init = {}, { docId, prompt = true } = {}) {
     let r = await send(path, init, docId);
     if (r.status === 401 && prompt) {
-      const info = await r
-        .clone()
-        .json()
-        .catch(() => ({}));
+      const info = await r.clone().json();
       if (await unlock({ needs: info.needs, id: info.id || docId })) r = await send(path, init, docId);
     }
     return r;
@@ -93,13 +102,7 @@
   window.DnAuth = {
     api,
     unlock,
-    forgetMaster() {
-      tokens.master = null;
-      persist();
-    },
-    setDoc(docId, token) {
-      tokens.docs[docId] = token;
-      persist();
-    },
+    forgetMaster: () => change((t) => (t.master = null)),
+    setDoc: (docId, token) => change((t) => (t.docs[docId] = token)),
   };
 })();
