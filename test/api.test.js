@@ -150,8 +150,6 @@ test('master password options', async (t) => {
   const master = { token: await token('master') };
   assert.equal(await status('POST', '/api/docs', { id: 'doc' }), 401);
   assert.equal(await status('POST', '/api/docs', { id: 'doc' }, master), 201);
-  assert.equal(await status('GET', '/api/docs'), 401);
-  assert.equal(await status('GET', '/api/docs', undefined, master), 200);
   assert.equal(await status('GET', '/api/docs/doc'), 200);
   assert.equal(await status('PUT', '/api/docs/doc', { content: 'x', force: true }), 401);
   assert.equal(await status('PUT', '/api/docs/doc', { content: 'x', force: true }, master), 200);
@@ -159,10 +157,40 @@ test('master password options', async (t) => {
   assert.equal(await status('PUT', '/api/docs/doc', { content: 'x', force: true }, { token: `${master.token}x` }), 401);
 });
 
-test('a locked homepage also locks creating documents', async (t) => {
-  const { status, token } = await serve(t, { master_password: 'master', ask_password_for_viewing_homepage: true });
-  assert.equal(await status('POST', '/api/docs', { id: 'doc' }), 401);
-  assert.equal(await status('POST', '/api/docs', { id: 'doc' }, { token: await token('master') }), 201);
+test('creating documents and listing them are locked separately', async (t) => {
+  for (const [creating, listing] of [
+    [false, false],
+    [true, false],
+    [false, true],
+    [true, true],
+  ]) {
+    const { call, status, token } = await serve(t, {
+      master_password: 'master',
+      ask_password_for_creating_docs: creating,
+      ask_password_for_viewing_homepage: listing,
+    });
+    const label = `creating: ${creating}, listing: ${listing}`;
+    const master = { token: await token('master') };
+    assert.equal(await status('POST', '/api/docs', { id: 'doc' }), creating ? 401 : 201, label);
+    assert.equal(await status('GET', '/api/docs'), listing ? 401 : 200, label);
+    assert.equal(await status('POST', '/api/docs', { id: 'other' }, master), 201, label);
+    assert.equal(await status('GET', '/api/docs', undefined, master), 200, label);
+    const may = async (as) => {
+      const { canCreate, canList, isMaster } = (await call('GET', '/api/config', undefined, as)).body;
+      return [canCreate, canList, isMaster];
+    };
+    assert.deepEqual(await may(), [!creating, !listing, false], label);
+    assert.deepEqual(await may(master), [true, true, true], label);
+  }
+});
+
+test('an open list leaves out view-locked documents, except for the master password', async (t) => {
+  const { call, token } = await serve(t, { master_password: 'master' });
+  const master = { token: await token('master') };
+  await call('POST', '/api/docs', { id: 'hidden' });
+  await call('PUT', '/api/docs/hidden/security', { password: 'secret', lock: 'view' }, master);
+  assert.deepEqual((await call('GET', '/api/docs')).body, []);
+  assert.equal((await call('GET', '/api/docs', undefined, master)).body.length, 1);
 });
 
 test('wrong passwords are limited, also when sent all at once', async (t) => {

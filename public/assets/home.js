@@ -1,7 +1,5 @@
-// Homepage: the Create form, and the document list below it. The list is open to everyone unless a
-// master password is set: then a lock icon stands in for it until the master password is entered.
-let cfg = { hasMaster: false, askHomepage: false };
-
+// Homepage: the Create form, and the document list below it. Either can need the master password; a
+// lock icon then stands in for it. When both do, one lock stands in for both.
 $('#id').addEventListener('input', (e) => {
   e.target.value = e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-');
 });
@@ -54,37 +52,32 @@ function row(d) {
 }
 
 async function render() {
-  let docs = null;
-  if (cfg.askHomepage || !cfg.hasMaster || DnAuth.hasMaster()) {
-    // otherwise it is known to be locked
-    const r = await DnAuth.api('/api/docs', {}, { prompt: cfg.askHomepage });
-    if (r.ok) docs = await r.json();
-    else DnAuth.forgetMaster(); // stale token
-  }
-  const locked = cfg.askHomepage && !docs; // the whole page, not just the list
-  $('#locked').hidden = !locked;
-  $('#home').hidden = locked;
-  $('#relock').hidden = !docs || !cfg.hasMaster;
-  $('#lockbox').hidden = !!docs || !cfg.hasMaster;
-  $('#docs').hidden = !docs;
+  const cfg = await (await DnAuth.api('/api/config')).json(); // what this browser may do, given its saved password
+  if (!cfg.isMaster) DnAuth.forgetMaster(); // stale token
+  const docs = cfg.canList ? await (await DnAuth.api('/api/docs', {}, { prompt: false })).json() : [];
+
+  $('#create').hidden = $('#error').hidden = !cfg.canCreate;
+  $('#docs').hidden = !cfg.canList;
+  $('#listbar').hidden = !cfg.canCreate && !cfg.canList;
+  $('#relock').hidden = !cfg.isMaster;
+
+  const lockbox = $('#lockbox');
+  lockbox.hidden = cfg.canCreate && cfg.canList;
+  $('#lockText').textContent = cfg.canList ? 'Creating documents is locked' : 'Documents are locked';
+  (cfg.canCreate ? $('#docs') : $('#create')).before(lockbox); // in the place of what it locks
+
   $('#docs').replaceChildren(
-    ...(docs?.length ? docs.map(row) : [el('li', { className: 'empty', textContent: 'No documents yet.' })]),
+    ...(docs.length ? docs.map(row) : [el('li', { className: 'empty', textContent: 'No documents yet.' })]),
   );
+  $('#home').hidden = false;
 }
 
-document.querySelectorAll('[data-unlock]').forEach((b) =>
-  b.addEventListener('click', async () => {
-    if (await DnAuth.unlock()) render();
-  }),
-);
+$('#unlock').addEventListener('click', async () => {
+  if (await DnAuth.unlock()) render();
+});
 $('#relock').addEventListener('click', () => {
   DnAuth.forgetMaster();
   render();
 });
 
-(async () => {
-  try {
-    cfg = await (await fetch('/api/config')).json();
-  } catch {}
-  render();
-})();
+render();

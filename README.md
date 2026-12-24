@@ -8,7 +8,7 @@ Env: `PORT`, `DATA_DIR` (default `./data`), `CONFIG` (default `./config.yaml`), 
 
 ## URLs
 
-- `/` the Create form (name, optional id) for everyone, and the list of documents below it. With a `master_password` set, a lock icon stands in for the list until the master password is entered; with none, the list is open
+- `/` the Create form (name, optional id), and the list of documents below it. A lock icon stands in for whatever needs the master password (see Security); one lock covers both if both do
 - `/<id>` the editor. The view mode (edit / split / view) is remembered per browser, not kept in the URL
 - `/<id>?embed` no UI except the chapter rail, view-only. `?embed` is the only query parameter
 - `/<id>#chapter-slug` opens at that chapter (works in `?embed#...` too)
@@ -40,12 +40,12 @@ Everything is optional; the defaults leave the site fully open, as before. Resta
 | `master_password`                            | empty   | One password that unlocks everything, including every document's own password                                                                                                |
 | `ask_password_for_creating_docs`             | false   | Creating documents needs the master password                                                                                                                                 |
 | `ask_password_for_editing_docs`              | false   | Editing any document needs the master password                                                                                                                               |
-| `ask_password_for_viewing_homepage`          | false   | The whole homepage needs the master password, and so does creating documents. Otherwise only the document list is locked, and only when a master password is set             |
+| `ask_password_for_viewing_homepage`          | false   | The list of documents on the homepage needs the master password. Creating documents has its own option                                                                       |
 | `ask_password_for_deleting_docs`             | true    | Deleting a document needs the master password or that document's own password; with neither set, it cannot be deleted from the browser. `false`: whoever can edit can delete |
 | `document_specific_security`                 | true    | Documents can have their own password (gear menu > Document security)                                                                                                        |
 | `ask_password_for_editing_document_security` | true    | Changing a document's security needs the master password, or that document's own password once it has one                                                                    |
 
-- The **list of documents** is open to everyone when there is no `master_password`, and master-password only when there is one (it reveals every id and name). Documents locked for viewing are left out of an open list.
+- The **list of documents** reveals ids and names. It is open to everyone unless `ask_password_for_viewing_homepage` is on; documents locked for viewing are left out of an open list, except for the master password.
 - A document password protects **editing** (anyone can still read) or **viewing and editing**.
 - A document's own password replaces `ask_password_for_editing_docs` for that document; the master password always works.
 - `ask_password_for_creating_docs`, `ask_password_for_editing_docs` and `ask_password_for_viewing_homepage` need `master_password`; the server refuses to start otherwise rather than quietly staying open.

@@ -47,7 +47,8 @@ const isMaster = (req) => req.grants.master;
 const hasDocPw = (rec) => S.document_specific_security && !!rec.pw;
 const docGrant = (req, rec) => hasDocPw(rec) && req.grants.docs[rec.id] === auth.pwVersion(rec.pw);
 const can = {
-  create: (req) => isMaster(req) || !(S.ask_password_for_creating_docs || S.ask_password_for_viewing_homepage),
+  create: (req) => isMaster(req) || !S.ask_password_for_creating_docs,
+  list: (req) => isMaster(req) || !S.ask_password_for_viewing_homepage,
   view: (req, rec) => !(hasDocPw(rec) && rec.lock === 'view') || isMaster(req) || docGrant(req, rec),
   edit: (req, rec) => isMaster(req) || (hasDocPw(rec) ? docGrant(req, rec) : !S.ask_password_for_editing_docs),
   // whoever may edit, except that a document's first password can be reserved for the master password
@@ -95,7 +96,9 @@ app.get('/api/config', (req, res) =>
   res.json({
     documentSecurity: S.document_specific_security,
     hasMaster,
-    askHomepage: S.ask_password_for_viewing_homepage,
+    canCreate: can.create(req),
+    canList: can.list(req),
+    isMaster: isMaster(req),
   }),
 );
 
@@ -122,12 +125,11 @@ app.post(
   }),
 );
 
-// With a master password the list is for the master password only (it shows every id and name).
-// Without one it is open to everyone, minus documents locked for viewing.
+// Documents locked for viewing are left out, unless it is the master password that asks.
 app.get(
   '/api/docs',
   wrap(async (req, res) => {
-    if (hasMaster && !isMaster(req)) return deny(res, null, 'list');
+    if (!can.list(req)) return deny(res, null, 'list');
     const docs = (await store.list()).map((d) => (S.document_specific_security ? d : { ...d, lock: null }));
     res.json(docs.filter((d) => d.lock !== 'view' || isMaster(req)));
   }),
