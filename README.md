@@ -2,7 +2,7 @@
 
 Anonymous markdown pad: one doc per URL (`/<id>`), plain-text editor, split/view modes, iframe embeds.
 
-    npm install && npm start        # http://localhost:3000
+    npm ci && npm start        # http://localhost:3000
 
 Env: `PORT`, `DATA_DIR` (default `./data`), `CONFIG` (default `./config.yaml`), `TRUST_PROXY`, `FRAME_ANCESTORS` (space-separated origins allowed to embed; unset = anyone).
 
@@ -10,16 +10,16 @@ Env: `PORT`, `DATA_DIR` (default `./data`), `CONFIG` (default `./config.yaml`), 
 - `/` the Create form (name, optional id) for everyone, and the list of documents below it. With a `master_password` set, a lock icon stands in for the list until the master password is entered; with none, the list is open
 - `/<id>` the editor. The view mode (edit / split / view) is remembered per browser, not kept in the URL
 - `/<id>?embed` no UI except the chapter rail, view-only. `?embed` is the only query parameter
-- `/<id>#chapter-slug` opens at that chapter
+- `/<id>#chapter-slug` opens at that chapter (works in `?embed#...` too)
 
 ## Reading
 - Chapters: a slim rail of pills sits at the left of the preview (never resizes). Hover it (mouse), tap it (touch) or Tab to it (keyboard) to open the Table of Contents panel beside it. It opens already scrolled to the active chapter, stays open while the pointer is over the rail or panel, and the pin keeps it docked next to the text on wide screens (remembered per browser). Also available in `?embed`.
-- `/<id>#chapter-slug` opens at that chapter (works in `?embed#...` too). Reading position is remembered per doc in the browser; a `#hash` wins over it.
+- Reading position is remembered per doc in the browser; a `#hash` wins over it.
 - Theme starts from the OS setting (and follows it) until you press the button, which flips Light / Dark and remembers it.
 - Content width: `--content-width` in `public/assets/app.css`.
 
 ## Menu and downloads
-The gear (top left) opens the settings menu: **Download** (Markdown `.md`, or a self-contained `.html` with the styling inlined), **Document security**, and the **theme switch** (light/dark; it starts from your system setting). Ctrl/Cmd+S opens it with Download expanded; there is nothing to save by hand because edits autosave.
+The gear (top left) opens the settings menu: **Download** (Markdown `.md`, or a self-contained `.html` with the styling inlined), **Document security**, and the **theme switch**. Ctrl/Cmd+S opens it with Download expanded; there is nothing to save by hand because edits autosave.
 
 ## Security (`config.yaml`)
 Everything is optional; the defaults leave the site fully open, as before. Restart after editing.
@@ -44,5 +44,5 @@ Everything is optional; the defaults leave the site fully open, as before. Resta
 - Docs are `data/<id>.md` with a one-line front matter for the name. `git init data/` later for history.
 - Autosave (800ms). Saves send the last-seen revision; if the file changed elsewhere you get Load latest / Overwrite.
 - Editor: CodeMirror 6 in markdown mode (syntax hints, no WYSIWYG). The bundle is prebuilt in `public/assets/editor.bundle.js`; to change it edit `src/editor.js` and run `npm run build`. `npm install --omit=dev` is enough to run the server.
-- Rendering: markdown-it, with single newlines as line breaks (like HackMD) (CommonMark + GFM tables, strikethrough, task lists). Raw HTML is disabled.
-- No auth: put a reverse proxy / rate limit in front if it is public.
+- Rendering: markdown-it (CommonMark + GFM tables, strikethrough, task lists), with single newlines as line breaks (like HackMD). Raw HTML is disabled.
+- No accounts, and only wrong passwords are rate limited: put a reverse proxy with a rate limit in front if it is public.

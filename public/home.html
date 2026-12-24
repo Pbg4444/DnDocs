@@ -10,92 +10,28 @@
 </head>
 <body>
 <div class="page">
-  <div class="top"><h1>DnDocs</h1><button class="icon" data-theme-toggle><svg class="i-light" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg><svg class="i-dark" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/></svg></button></div>
-  <div id="main"></div>
+  <div class="top"><h1>DnDocs</h1><button class="icon" data-theme-toggle><svg class="on-light" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg><svg class="on-dark" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/></svg></button></div>
+  <div id="locked" hidden>
+    <p class="empty">The homepage is locked.</p>
+    <button data-unlock>Enter password</button>
+  </div>
+  <div id="home" hidden>
+    <form class="create" id="create">
+      <input id="name" placeholder="Document name" autocomplete="off">
+      <input id="id" placeholder="id (optional)" autocomplete="off" pattern="[a-z0-9][a-z0-9\-]{1,63}" title="a-z, 0-9, dashes; 2-64 characters. Random if empty.">
+      <button type="submit">Create document</button>
+    </form>
+    <p class="error" id="error" role="alert"></p>
+    <div class="listbar"><h2>Documents</h2><button class="linkish" id="relock" title="Forget the master password on this browser">Lock</button></div>
+    <ul class="docs" id="docs"></ul>
+    <div class="lockbox" id="lockbox">
+      <button class="lockbig" data-unlock title="Unlock the document list" aria-label="Unlock the document list"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></button>
+      <span>Documents are locked</span>
+    </div>
+  </div>
 </div>
+<script src="/assets/common.js"></script>
 <script src="/assets/auth.js"></script>
-<script>
-const $ = (s) => document.querySelector(s);
-const el = (tag, cls, text) => Object.assign(document.createElement(tag), { className: cls || '', textContent: text || '' });
-const LOCK = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
-const main = $('#main');
-let cfg = { hasMaster: false, askHomepage: false };
-
-function createForm() {
-  const form = el('form', 'create'), name = el('input'), id = el('input'), btn = el('button', '', 'Create document'), err = el('p', 'error');
-  name.id = 'name'; name.placeholder = 'Document name'; name.autocomplete = 'off';
-  id.id = 'id'; id.placeholder = 'id (optional)'; id.autocomplete = 'off'; id.pattern = '[a-z0-9][a-z0-9\\-]{1,63}'; id.title = 'a-z, 0-9, dashes; 2-64 characters. Random if empty.';
-  btn.id = 'create'; btn.type = 'submit'; err.id = 'error'; err.setAttribute('role', 'alert');
-  id.addEventListener('input', () => { id.value = id.value.toLowerCase().replace(/[^a-z0-9-]/g, '-'); });
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault(); err.textContent = ''; btn.disabled = true;
-    const r = await DnAuth.api('/api/docs', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: name.value.trim() || 'Untitled', id: id.value }) });
-    const b = await r.json().catch(() => ({ error: 'Request failed.' }));
-    if (!r.ok) { err.textContent = b.error; btn.disabled = false; return; }
-    location.href = '/' + b.id;
-  });
-  form.append(name, id, btn);
-  const box = el('div'); box.append(form, err);
-  return box;
-}
-
-function listOf(docs) {
-  const ul = el('ul', 'docs');
-  if (!docs.length) ul.append(el('li', 'empty', 'No documents yet.'));
-  for (const d of docs) {
-    const a = el('a'); a.href = '/' + d.id;
-    const lock = el('span', 'lk'); if (d.lock) { lock.innerHTML = LOCK; lock.title = d.lock === 'view' ? 'Password to view and edit' : 'Password to edit'; }
-    a.append(el('span', 't', d.name || d.id), lock, el('span', 'i', '/' + d.id), el('span', 'd', new Date(d.updated).toLocaleDateString()));
-    const li = el('li'); li.append(a); ul.append(li);
-  }
-  return ul;
-}
-
-// Create is open to everyone. The list below it is open too, unless a master password is set:
-// then a lock icon stands in for it until the master password is entered.
-async function render() {
-  main.replaceChildren();
-  let docs = null, locked = false;
-  if (cfg.askHomepage) { // the whole page is locked until the master password is entered
-    const r = await DnAuth.api('/api/docs');
-    if (r.ok) docs = await r.json(); else locked = true;
-  } else if (!cfg.hasMaster) { // no master password: the list is public
-    const r = await DnAuth.api('/api/docs', {}, { prompt: false });
-    if (r.ok) docs = await r.json();
-  } else if (DnAuth.hasMaster()) { // already unlocked on this browser? (quietly: no prompt)
-    const r = await DnAuth.api('/api/docs', {}, { prompt: false });
-    if (r.ok) docs = await r.json(); else DnAuth.forgetMaster(); // stale token
-  }
-  if (locked) {
-    main.append(el('p', 'empty', 'The homepage is locked.'));
-    const b = el('button', '', 'Enter password');
-    b.onclick = async () => { if (await DnAuth.unlock({ needs: 'master' })) render(); };
-    main.append(b); return;
-  }
-  main.append(createForm());
-  const sec = el('section', 'listsec'), bar = el('div', 'listbar');
-  bar.append(el('h2', '', 'Documents'));
-  if (docs) {
-    if (cfg.hasMaster) {
-      const lock = el('button', 'linkish', 'Lock'); lock.title = 'Forget the master password on this browser';
-      lock.onclick = () => { DnAuth.forgetMaster(); render(); };
-      bar.append(lock);
-    }
-    sec.append(bar, listOf(docs));
-  } else if (cfg.hasMaster) {
-    const box = el('div', 'lockbox'), b = el('button', 'lockbig'); b.id = 'unlock'; b.innerHTML = LOCK;
-    b.title = 'Unlock the document list'; b.setAttribute('aria-label', 'Unlock the document list');
-    b.onclick = async () => { if (await DnAuth.unlock({ needs: 'master' })) render(); };
-    box.append(b, el('span', '', 'Documents are locked'));
-    sec.append(bar, box);
-  }
-  main.append(sec);
-}
-
-(async () => {
-  try { cfg = await (await fetch('/api/config')).json(); } catch {}
-  render();
-})();
-</script>
+<script src="/assets/home.js"></script>
 </body>
 </html>
