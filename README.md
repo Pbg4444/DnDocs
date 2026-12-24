@@ -19,7 +19,13 @@ Env: `PORT`, `DATA_DIR` (default `./data`), `CONFIG` (default `./config.yaml`), 
 - Content width: `--content-width` in `public/assets/app.css`.
 
 ## Menu and downloads
-The gear (top left) opens the settings menu: **Download** (Markdown `.md`, or a self-contained `.html` with the styling inlined), **Document security**, the **theme switch**, and **Delete document**. Ctrl/Cmd+S opens it with Download expanded; there is nothing to save by hand because edits autosave.
+The gear (top left) opens the settings menu: **Download** (Markdown `.md`, or a self-contained `.html` with the styling inlined), **Edit history**, **Document security**, the **theme switch**, and **Delete document**. Ctrl/Cmd+S opens it with Download expanded; there is nothing to save by hand because edits autosave.
+
+## Edit history
+- Gear menu > Edit history lists earlier versions by day, shows what each one changed, and restores any of them. Restoring is itself an edit: the text it replaces stays in the history.
+- Autosaves are grouped by session and time. One browser tab editing without a long pause makes one version; a new one starts after 5 minutes without edits, after 30 minutes of editing, when another session edits, or when more than half of the text is removed at once.
+- Sessions are anonymous: a tab gets a random name, and others only see a short tag.
+- The last 100 versions are kept, as plain files in `data/.history/<id>/`. The history also holds text that was removed since, so it is only shown to those who may edit the document. It moves with the document's id and is deleted with it.
 
 ## Security (`config.yaml`)
 Everything is optional; the defaults leave the site fully open, as before. Restart after editing.

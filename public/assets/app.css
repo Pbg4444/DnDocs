@@ -157,6 +157,24 @@ main { flex: 1; min-width: 0; min-height: 0; display: grid; grid-template-column
 .dlg .grow { flex: 1; }
 .dlg .primary { background: var(--accent); border-color: var(--accent); color: var(--panel); }
 .dlg .danger { background: #c0392b; border-color: #c0392b; color: #fff; }
+.dlg button:disabled { opacity: .5; cursor: default; }
+
+/* edit history: versions on the left, what the picked one changed on the right */
+.hist { width: min(64rem, 94vw); }
+.hist .cols { display: grid; grid-template-columns: 14rem minmax(0, 1fr); gap: .75rem; height: min(34rem, 65vh); }
+.hist .error { margin: 0; }
+#histList { overflow-y: auto; }
+#histList h3 { margin: .6rem 0 .3rem; color: var(--muted); font-size: .8rem; } #histList h3:first-child { margin-top: 0; }
+#histList button { display: flex; flex-direction: column; width: 100%; border-color: transparent; background: transparent; text-align: left; }
+#histList button:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); }
+#histList button[aria-pressed=true] { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--ink); }
+#histList small { color: var(--muted); }
+#histDiff { overflow: auto; padding: .5rem 0; border: 1px solid var(--line); border-radius: 6px; font: 13px/1.6 ui-monospace, Menlo, Consolas, monospace; }
+#histDiff div { padding: 0 .75rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+#histDiff .add { background: color-mix(in srgb, #2e9e5b 20%, transparent); }
+#histDiff .del { background: color-mix(in srgb, #c0392b 20%, transparent); }
+#histDiff .skip { color: var(--muted); font-style: italic; }
+@media (max-width: 760px) { .hist .cols { grid-template-columns: minmax(0, 1fr); grid-template-rows: 9rem minmax(0, 1fr); } }
 
 /* gear menu: theme switcher item (shows the theme you would switch to) */
 #themeItem svg { width: 16px; height: 16px; opacity: .75; }
