@@ -12,7 +12,7 @@ test.after(() => fs.rmSync(process.env.DATA_DIR, { recursive: true, force: true 
 
 test('pictures nobody uses go after 30 days', async () => {
   const DAY = 24 * 60 * 60e3;
-  const used = await images.add(Buffer.from('a'), 'png');
+  const used = await images.add(Buffer.from('a'), 'svg');
   await images.add(Buffer.from('b'), 'png');
   await store.create({ id: 'doc' });
   await store.save('doc', { content: `![](/i/${used})`, force: true }, 'me');
