@@ -1,0 +1,160 @@
+import express from 'express';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import * as store from './lib/store.js';
+import { loadConfig } from './lib/config.js';
+import { createAuth } from './lib/auth.js';
+
+const root = path.dirname(fileURLToPath(import.meta.url));
+const PORT = process.env.PORT || 3000;
+// e.g. FRAME_ANCESTORS="https://mysite.com https://other.com"; unset = any site may embed.
+const FRAME_ANCESTORS = process.env.FRAME_ANCESTORS;
+
+let config;
+try { config = loadConfig(); } catch (e) { console.error(e.message); process.exit(1); }
+const S = config.security;
+const auth = createAuth({ dataDir: store.DIR, master: S.master_password });
+
+const app = express();
+app.disable('x-powered-by');
+app.set('trust proxy', process.env.TRUST_PROXY || 'loopback'); // nginx on the same machine
+app.use(express.json({ limit: '1mb' }));
+app.use((req, res, next) => {
+  if (FRAME_ANCESTORS) res.set('Content-Security-Policy', `frame-ancestors ${FRAME_ANCESTORS}`);
+  next();
+});
+
+// Markdown libraries are served straight from node_modules (no bundler, no copies).
+app.use('/vendor/markdown-it', express.static(path.join(root, 'node_modules/markdown-it/dist')));
+app.use('/vendor/task-lists', express.static(path.join(root, 'node_modules/markdown-it-task-lists/dist')));
+app.use('/assets', express.static(path.join(root, 'public/assets')));
+
+// ---- who may do what ----
+// The master password opens everything. A document's own password (when document security is on)
+// replaces the global "editing needs a password" rule for that document.
+const hasMaster = !!S.master_password;
+app.use('/api', (req, res, next) => { req.grants = auth.grants(req.get('x-auth')); next(); });
+const isMaster = (req) => req.grants.master;
+const hasDocPw = (rec) => S.document_specific_security && !!rec.pw;
+const docGrant = (req, rec) => hasDocPw(rec) && req.grants.docs[rec.id] === auth.pwVersion(rec.pw);
+const can = {
+  create: (req) => !S.ask_password_for_creating_docs || isMaster(req),
+  view: (req, rec) => !(hasDocPw(rec) && rec.lock === 'view') || isMaster(req) || docGrant(req, rec),
+  edit: (req, rec) => isMaster(req) || (hasDocPw(rec) ? docGrant(req, rec) : !S.ask_password_for_editing_docs),
+  security(req, rec) {
+    if (isMaster(req)) return true;
+    if (hasDocPw(rec)) return S.ask_password_for_editing_document_security ? docGrant(req, rec) : can.edit(req, rec);
+    return S.ask_password_for_editing_document_security && hasMaster ? false : can.edit(req, rec);
+  },
+};
+// 401 tells the page which password to ask for: the document's own, or the master password
+function deny(res, rec, what) {
+  const needs = rec && hasDocPw(rec) ? 'doc' : 'master';
+  const msg = { list: 'The document list needs the master password.', create: 'A password is needed to create documents.', view: 'This document is locked.', edit: 'A password is needed to edit.', security: 'A password is needed to change security settings.' }[what];
+  return res.status(401).json({ error: msg, needs, id: rec?.id, what });
+}
+
+const hide = ({ pw, ...rest }) => rest; // never send password hashes out
+const pub = (rec, req) => ({ ...hide(rec), lock: hasDocPw(rec) ? rec.lock : null, canEdit: can.edit(req, rec), canSecurity: can.security(req, rec) });
+
+const wrap = (fn) => (req, res) => fn(req, res).catch((e) => {
+  if (e instanceof store.StoreError) return res.status(e.status).json({ error: e.message, ...e.extra });
+  console.error(e); res.status(500).json({ error: 'Server error' });
+});
+
+app.get('/health', (req, res) => res.send('ok'));
+
+// what the page needs to know up front
+app.get('/api/config', (req, res) => res.json({ documentSecurity: S.document_specific_security, hasMaster, askHomepage: S.ask_password_for_viewing_homepage }));
+
+// trade a password for a signed token (master password, or the password of document `id`)
+app.post('/api/auth', wrap(async (req, res) => {
+  if (auth.limited(req.ip)) return res.status(429).json({ error: 'Too many wrong passwords. Try again in a few minutes.' });
+  const { password, id } = req.body || {};
+  if (typeof password !== 'string' || !password || password.length > 500) return res.status(400).json({ error: 'Enter a password.' });
+  if (auth.isMasterPassword(password)) return res.json({ kind: 'master', token: auth.masterToken() });
+  if (id && S.document_specific_security) {
+    const rec = await store.get(String(id)).catch(() => null);
+    if (rec?.pw && await auth.check(password, rec.pw)) return res.json({ kind: 'doc', id: rec.id, token: auth.docToken(rec.id, rec.pw) });
+  }
+  auth.fail(req.ip);
+  res.status(403).json({ error: 'Wrong password.' });
+}));
+
+// With a master password the list is for the master password only (it shows every id and name).
+// Without one it is open to everyone, minus documents locked for viewing.
+app.get('/api/docs', wrap(async (req, res) => {
+  if (hasMaster && !isMaster(req)) return deny(res, null, 'list');
+  const docs = (await store.list()).filter((d) => !(S.document_specific_security && d.lock === 'view') || isMaster(req));
+  res.json(docs.map((d) => ({ ...d, lock: S.document_specific_security ? d.lock : null })));
+}));
+
+app.post('/api/docs', wrap(async (req, res) => {
+  if (!can.create(req)) return deny(res, null, 'create');
+  res.status(201).json(pub(await store.create(req.body || {}), req));
+}));
+
+app.get('/api/docs/:id', wrap(async (req, res) => {
+  const rec = await store.get(req.params.id);
+  if (!can.view(req, rec)) return deny(res, rec, 'view');
+  res.json(pub(rec, req));
+}));
+
+app.put('/api/docs/:id', wrap(async (req, res) => {
+  const rec = await store.get(req.params.id);
+  if (!can.edit(req, rec)) return deny(res, rec, 'edit');
+  res.json(pub(await store.save(req.params.id, req.body || {}), req));
+}));
+
+app.post('/api/docs/:id/rename', wrap(async (req, res) => {
+  const rec = await store.get(req.params.id);
+  if (!can.edit(req, rec)) return deny(res, rec, 'edit');
+  const next = await store.rename(req.params.id, (req.body || {}).id);
+  // a document-password token is bound to the id, so carry the caller's grant over to the new id
+  const moved = { grants: { master: req.grants.master, docs: { ...req.grants.docs, [next.id]: req.grants.docs[rec.id] } } };
+  const out = pub(next, moved);
+  if (hasDocPw(next) && docGrant(req, rec)) out.token = auth.docToken(next.id, next.pw);
+  res.json(out);
+}));
+
+// body: { password?, lock?: 'edit' | 'view', remove?: true }
+app.put('/api/docs/:id/security', wrap(async (req, res) => {
+  if (!S.document_specific_security) return res.status(403).json({ error: 'Document security is turned off on this server.' });
+  const rec = await store.get(req.params.id);
+  if (!can.security(req, rec)) return deny(res, rec, 'security');
+  const { password, lock, remove } = req.body || {};
+  let pw = rec.pw, mode = rec.lock || 'edit';
+  if (remove) pw = null;
+  else {
+    if (lock !== undefined) {
+      if (lock !== 'edit' && lock !== 'view') return res.status(400).json({ error: 'Protect must be "edit" or "view".' });
+      mode = lock;
+    }
+    if (password !== undefined && password !== '') {
+      if (typeof password !== 'string' || password.length < 4 || password.length > 200) return res.status(400).json({ error: 'The password must be 4 to 200 characters.' });
+      pw = await auth.hash(password);
+    }
+    if (!pw) return res.status(400).json({ error: 'Enter a password (at least 4 characters).' });
+  }
+  const next = await store.setSecurity(rec.id, { pw, lock: mode });
+  // whoever just changed it has proven they may, and stays signed in with the new password
+  const out = { ...hide(next), canEdit: true, canSecurity: true };
+  if (next.pw) out.token = auth.docToken(next.id, next.pw);
+  res.json(out);
+}));
+
+app.get('/', (req, res) => res.sendFile(path.join(root, 'public/home.html')));
+// /<id> is always the editor shell; it asks the API whether the doc exists and what you may do
+app.get('/:id', (req, res) => {
+  const id = req.params.id;
+  if (id !== id.toLowerCase() && store.validId(id.toLowerCase())) return res.redirect(`/${id.toLowerCase()}${req.url.slice(req.path.length)}`);
+  if (!store.validId(id)) return res.status(404).send('Not found');
+  res.sendFile(path.join(root, 'public/doc.html'));
+});
+
+app.use((err, req, res, next) => {
+  const tooBig = err.type === 'entity.too.large';
+  res.status(tooBig ? 413 : err.status || 500).json({ error: tooBig ? 'Doc too large (1 MB max).' : 'Bad request.' });
+});
+
+app.listen(PORT, () => console.log(`DnDocs on http://localhost:${PORT}`));
