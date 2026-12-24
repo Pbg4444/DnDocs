@@ -716,18 +716,13 @@ mark {
   width: 14px;
   height: 14px;
 }
-.trash {
-  margin-top: 2rem;
-}
-.trash summary {
-  color: var(--muted);
-  font-size: 0.9rem;
-  cursor: pointer;
-  margin-bottom: 0.5rem;
-}
-.trash .muted {
+#trash .muted {
   color: var(--muted);
   font-size: 0.85rem;
+}
+h1 a {
+  color: inherit;
+  text-decoration: none;
 }
 .gone {
   display: flex;

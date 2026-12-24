@@ -28,7 +28,7 @@ let doc,
   dirty = false,
   saving = false,
   timer,
-  cfg = { documentSecurity: false, hasMaster: false };
+  cfg = { documentSecurity: false };
 let anchors = []; // the preview's blocks that know their source lines, in document order
 
 // ---- one notice bar under the toolbar; the most important message wins, in this order: ----
@@ -957,12 +957,6 @@ const delDlg = $('#delDlg'),
 async function openDelete() {
   closeMenu();
   if (!doc.canDelete) {
-    if (!doc.lock && !cfg.hasMaster) {
-      toast(
-        `Deleting needs a password, and this document has none.${cfg.documentSecurity ? ' Set one under Document security first.' : ''}`,
-      );
-      return;
-    }
     if (!(await askPassword())) return;
     await refreshAccess();
     if (!doc.canDelete) {
@@ -972,7 +966,7 @@ async function openDelete() {
   }
   delErr.textContent = '';
   $('#delText').textContent =
-    `“${nameEl.value || id}” moves to the trash. It can be restored from the homepage for 30 days.`;
+    `“${nameEl.value || id}” will be deleted. The master password can bring it back for 30 days.`;
   delDlg.showModal();
 }
 $('#delForm').addEventListener('submit', async (e) => {

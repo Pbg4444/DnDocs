@@ -1,10 +1,11 @@
 # DnDocs configuration. Restart the server after changing this file.
 # (Set CONFIG=/path/to/other.yaml to use a different file.)
 security:
-  # One password that unlocks everything: every option below, and every document's own password.
-  # Empty = no master password. Keep this file private (e.g. chmod 600), or leave this empty and set the
-  # environment variable MASTER_PASSWORD instead.
-  master_password: ''
+  # One password that unlocks everything: every option below, every document's own password, and the
+  # trash (/trash). The server does not start without one. "admin" is only a placeholder: change it!
+  # Keep this file private then (e.g. chmod 600), or set the environment variable MASTER_PASSWORD, which
+  # wins over this line.
+  master_password: 'admin'
 
   # Creating a document needs the master password. The homepage shows a lock instead of the Create form.
   ask_password_for_creating_docs: false
@@ -18,18 +19,17 @@ security:
   # false = everyone sees the id and name of every document, except those locked for viewing.
   ask_password_for_viewing_homepage: false
 
-  # Deleting a document, and restoring it from the trash, needs the master password, or that
-  # document's own password. If it has neither, it cannot be deleted from the browser.
-  # false = whoever can edit a document can delete it.
+  # Deleting a document needs the master password, or that document's own password.
+  # false = whoever can edit a document can delete it. Restoring one always needs the master password.
   ask_password_for_deleting_docs: true
 
   # Let documents have their own password (gear menu > Document security).
   # Turning this off hides that entry and ignores any password already set on documents.
   document_specific_security: true
 
-  # Changing a document's security needs the master password, or that document's own password
-  # once it has one. With no master password set, the first password on a document can be set
-  # by anyone who can edit it.
+  # Changing a document's security needs that document's own password, or the master password. So only the
+  # master password can give a document its first password.
+  # false = whoever can edit a document can give it its first password.
   ask_password_for_editing_document_security: true
 
 limits:
