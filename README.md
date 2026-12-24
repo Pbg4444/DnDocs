@@ -99,7 +99,7 @@ Everything is optional; the defaults leave the site fully open, as before.
 
 - `data/` also holds `.images`, `.trash` (deleted documents) and `.forwards` (old ids).
 - Docs are `data/<id>.md` with a one-line front matter for the name, up to 1 MB each.
-- Autosave (800ms). Saves send the last-seen revision, so nothing is overwritten unseen; visible pages ask for changes every 4 seconds.
+- Autosave (800ms, and at once when you leave the page). Without a connection the page keeps trying. Saves send the last-seen revision, so nothing is overwritten unseen; visible pages ask for changes every 4 seconds.
 - Editor: CodeMirror 6 in markdown mode (syntax hints, no WYSIWYG). The bundles in `public/assets/` are prebuilt; to change them edit `src/` and run `npm run build`. The licenses of what they contain are in [`licenses.txt`](public/assets/licenses.txt). `npm install --omit=dev` is enough to run the server.
 - Rendering: markdown-it (CommonMark + GFM tables, strikethrough, task lists), with single newlines as line breaks (like HackMD). Raw HTML is disabled. Code blocks that name their language are colored by highlight.js.
 - No accounts. Wrong passwords and new documents are limited per visitor (`limits` in `config.yaml`); for a busy public server, add a general rate limit in a reverse proxy. Limits need the visitor's real address: if the proxy is not on the same machine, set `TRUST_PROXY` to its address.

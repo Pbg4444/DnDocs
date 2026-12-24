@@ -413,14 +413,11 @@ function show(d) {
 }
 
 async function load(first = false) {
-  let r, d;
-  try {
-    r = await api(`/api/docs/${id}`);
-    d = await r.json();
-  } catch {}
-  if (r?.status === 404) return missing();
-  if (r?.status === 401) return lockedScreen();
-  if (!r?.ok || !d) {
+  const r = await api(`/api/docs/${id}`),
+    d = await r.json().catch(() => null); // the connection can still break halfway
+  if (r.status === 404) return missing();
+  if (r.status === 401) return lockedScreen();
+  if (!r.ok || !d) {
     if (first)
       showScreen(
         "Couldn't load this document.",
@@ -440,8 +437,8 @@ async function load(first = false) {
 }
 
 async function showLinked() {
-  const r = await api(`/api/docs/${id}/links`, {}, false).catch(() => null);
-  const docs = r?.ok ? await r.json() : [];
+  const r = await api(`/api/docs/${id}/links`, {}, false);
+  const docs = r.ok ? await r.json() : [];
   if (!docs.length) return;
   const links = docs.flatMap((d) => [', ', el('a', { href: `/${d.id}`, textContent: d.name || d.id })]);
   linked.replaceChildren('Linked from ', ...links.slice(1));
@@ -491,43 +488,39 @@ async function save(opts = {}) {
     timer = setTimeout(() => save(opts), 300);
     return;
   }
-  if ((!dirty && !opts.force) || !doc.canEdit) return;
+  if ((!dirty && !opts.force) || !doc?.canEdit) return;
   saving = true;
   const body = { name: nameEl.value, content: editor.value, rev: doc.rev, ...opts };
-  try {
-    const r = await api(`/api/docs/${id}`, json('PUT', body), false);
-    if (r.status === 409 || r.status === 404) {
-      setTimeout(catchUp); // changed, moved or deleted elsewhere
-      return;
-    }
-    if (r.status === 413) {
-      setBanner(
-        'unsaved',
-        'Not saved: this document is too large (1 MB max). Shorten it, or download a copy from the settings menu.',
-      );
-      return;
-    }
-    if (r.status === 401) {
-      doc.canEdit = false;
-      applyAccess();
-      return;
-    } // the password changed under us
-    if (!r.ok) {
-      toast("Couldn't save. Your text is still here; it will retry on your next edit.");
-      return;
-    }
-    doc = await r.json();
-    refused = null;
-    setBanner('unsaved', null);
-    setBanner('toast', null);
-    document.title = doc.name || doc.id;
-    dirty = editor.value !== body.content || nameEl.value !== body.name;
-    if (dirty) schedule();
-  } catch {
-    toast('Offline? Your text is kept and will be saved when you edit again.');
-  } finally {
-    saving = false;
+  const request = json('PUT', body);
+  request.keepalive = !visible() && request.body.length < 20_000; // finish it even if the page goes away; only for small ones
+  const r = await api(`/api/docs/${id}`, request, false),
+    d = await r.json().catch(() => null);
+  saving = unsent = false;
+  if (r.status === 409 || r.status === 404) return catchUp(); // changed, moved or deleted elsewhere
+  if (r.status === 413) {
+    setBanner(
+      'unsaved',
+      'Not saved: this document is too large (1 MB max). Shorten it, or download a copy from the settings menu.',
+    );
+    return;
   }
+  if (r.status === 401) {
+    doc.canEdit = false; // the password changed under us
+    applyAccess();
+    return;
+  }
+  if (!r.ok || !d) {
+    unsent = true;
+    if (!refused) setBanner('unsaved', "Couldn't save yet. Your text is still here, and this page keeps trying.");
+    return;
+  }
+  doc = d;
+  refused = null;
+  setBanner('unsaved', null);
+  setBanner('toast', null);
+  document.title = doc.name || doc.id;
+  dirty = editor.value !== body.content || nameEl.value !== body.name;
+  if (dirty) schedule();
 }
 
 const conflict = (text) =>
@@ -538,12 +531,9 @@ const conflict = (text) =>
 const gone = (text) => setBanner('unsaved', text, [{ label: 'Create it again', fn: recreate }]);
 async function recreate() {
   // someone deleted the document while it was open here
-  const r = await api('/api/docs', json('POST', { id, name: nameEl.value })).catch(() => null);
-  const d = await r?.json().catch(() => null);
-  if (!r?.ok || !d) {
-    gone(d?.error || "Couldn't create it. Your text is still here.");
-    return;
-  }
+  const r = await api('/api/docs', json('POST', { id, name: nameEl.value })),
+    d = await r.json();
+  if (!r.ok) return gone(`${d.error} Your text is still here.`);
   doc = d;
   lost = false;
   applyAccess();
@@ -551,18 +541,20 @@ async function recreate() {
 }
 
 // ---- live updates: while the page is visible it asks every few seconds whether the document changed ----
-let lost = false, // deleted elsewhere
+let unsent = false, // the last save did not get through
+  lost = false, // deleted elsewhere
   refused = null, // the revision that could not be merged with what was typed here
   asking = false;
 
 async function catchUp() {
   if (!doc || saving || asking) return;
+  if (unsent && dirty && doc.canEdit) return save();
   const before = doc;
   asking = true;
-  const r = await api(`/api/docs/${id}?rev=${refused || doc.rev}`, {}, false).catch(() => null);
-  const d = r && r.status !== 204 ? await r.json().catch(() => null) : null;
+  const r = await api(`/api/docs/${id}?rev=${refused || doc.rev}`, {}, false);
+  const d = r.status !== 204 ? await r.json().catch(() => null) : null;
   asking = false;
-  if (!r || doc !== before || saving || editor.view.composing) return; // things moved on: next time
+  if (doc !== before || saving || editor.view.composing) return; // things moved on: next time
   if (r.status === 204 && lost) {
     lost = false; // restored
     setBanner('unsaved', null);
@@ -605,7 +597,8 @@ function follow(newId) {
 
 const visible = () => document.visibilityState === 'visible';
 setInterval(() => visible() && catchUp(), 4000);
-document.addEventListener('visibilitychange', () => visible() && catchUp());
+// Leaving the page or switching to another app: phones may never let it continue, so save right away.
+document.addEventListener('visibilitychange', () => (visible() ? catchUp() : save()));
 
 nameEl.addEventListener('input', schedule);
 document.addEventListener('keydown', (e) => {
@@ -636,10 +629,10 @@ slugEl.addEventListener('change', async () => {
     return;
   }
   const r = await api(`/api/docs/${id}/rename`, json('POST', { id: slugEl.value }));
-  const b = await r.json().catch(() => ({}));
+  const b = await r.json();
   if (!r.ok) {
     slugEl.value = id;
-    toast(b.error || "Couldn't change the id.");
+    toast(b.error);
     return;
   }
   const pos = store.get(posKey()),
@@ -653,8 +646,8 @@ slugEl.addEventListener('change', async () => {
   toast(`Links to /${old} now lead here.`, { label: 'Stop that', fn: stopForwarding });
 });
 async function stopForwarding() {
-  const r = await api(`/api/docs/${id}/forwards`, { method: 'DELETE' }).catch(() => null);
-  toast(r?.ok ? 'Old links to this document no longer work.' : "Couldn't change that. Please try again.");
+  const r = await api(`/api/docs/${id}/forwards`, { method: 'DELETE' });
+  toast(r.ok ? 'Old links to this document no longer work.' : (await r.json()).error);
 }
 window.addEventListener('beforeunload', (e) => {
   if (dirty) e.preventDefault();
@@ -844,9 +837,9 @@ async function openSecurity() {
 async function submitSecurity(body) {
   secErr.textContent = '';
   const r = await api(`/api/docs/${id}/security`, json('PUT', body));
-  const d = await r.json().catch(() => ({}));
+  const d = await r.json();
   if (!r.ok) {
-    secErr.textContent = d.error || "Couldn't save.";
+    secErr.textContent = d.error;
     return;
   }
   if (d.token) DnAuth.setDoc(id, d.token); // whoever sets the password stays unlocked
@@ -897,9 +890,9 @@ async function openDelete() {
 $('#delForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   delErr.textContent = '';
-  const r = await api(`/api/docs/${id}`, { method: 'DELETE' }).catch(() => null);
-  if (!r?.ok) {
-    delErr.textContent = (await r?.json().catch(() => null))?.error || "Couldn't delete it.";
+  const r = await api(`/api/docs/${id}`, { method: 'DELETE' });
+  if (!r.ok) {
+    delErr.textContent = (await r.json()).error;
     return;
   }
   clearTimeout(timer);
