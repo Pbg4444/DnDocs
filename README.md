@@ -46,3 +46,6 @@ Everything is optional; the defaults leave the site fully open, as before. Resta
 - Editor: CodeMirror 6 in markdown mode (syntax hints, no WYSIWYG). The bundle is prebuilt in `public/assets/editor.bundle.js`; to change it edit `src/editor.js` and run `npm run build`. `npm install --omit=dev` is enough to run the server.
 - Rendering: markdown-it (CommonMark + GFM tables, strikethrough, task lists), with single newlines as line breaks (like HackMD). Raw HTML is disabled.
 - No accounts, and only wrong passwords are rate limited: put a reverse proxy with a rate limit in front if it is public.
+
+## License
+[GPL-3.0](LICENSE)
