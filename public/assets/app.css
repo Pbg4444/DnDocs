@@ -225,6 +225,9 @@ main {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
 }
+body:not([class]) main {
+  visibility: hidden; /* until the mode is known */
+}
 .mode-edit main,
 .mode-view main {
   grid-template-columns: minmax(0, 1fr);

@@ -1,5 +1,11 @@
 # DnDocs configuration. Restart the server after changing this file.
 # (Set CONFIG=/path/to/other.yaml to use a different file.)
+documents:
+  # How documents open: view (the text), split (editor and text side by side) or edit (the editor).
+  # The buttons at the top switch the mode for the document that is open, not for the next one.
+  # With view, a document that was just created opens in split, ready to write.
+  default_mode: view
+
 security:
   # One password that unlocks everything: every option below, every document's own password, and the
   # trash (/trash). The server does not start without one. "admin" is only a placeholder: change it!
