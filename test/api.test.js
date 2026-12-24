@@ -5,6 +5,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import zlib from 'node:zlib';
 
 const root = path.resolve(import.meta.dirname, '..');
 
@@ -373,6 +374,52 @@ test('links between documents', async (t) => {
   const token = await closed.token('master');
   assert.equal((await closed.call('GET', '/api/docs/aa/links', undefined, { token })).body.length, 1);
 });
+
+test('download everything', async (t) => {
+  const { call, status, base } = await serve(t, { document_specific_security: true });
+  const png = await fetch(`${base}/api/docs/none/images`, { method: 'POST' });
+  assert.equal(png.status, 404);
+  await call('POST', '/api/docs', { id: 'doc', name: 'Name é' });
+  const upload = await fetch(`${base}/api/docs/doc/images`, {
+    method: 'POST',
+    body: Buffer.from('89504e470d0a1a0a', 'hex'),
+  });
+  const { url } = await upload.json();
+  await call('PUT', '/api/docs/doc', { content: `text ![x](${url})`, force: true });
+  await call('PUT', '/api/docs/doc/security', { password: 'secret', lock: 'edit' });
+  await call('POST', '/api/docs', { id: 'hidden' });
+  await call('PUT', '/api/docs/hidden/security', { password: 'secret', lock: 'view' });
+  const r = await fetch(`${base}/api/export`);
+  assert.match(r.headers.get('content-disposition'), /dndocs-\d{4}-\d\d-\d\d\.zip/);
+  const files = unzip(Buffer.from(await r.arrayBuffer()));
+  assert.deepEqual(Object.keys(files).sort(), ['doc.md', url.slice(1)]);
+  assert.equal(String(files['doc.md']), `---\nname: "Name é"\n---\ntext ![x](${url.slice(1)})`);
+
+  const closed = await serve(t, { master_password: 'master', ask_password_for_viewing_homepage: true });
+  assert.equal(await closed.status('GET', '/api/export'), 401);
+  assert.equal(await status('GET', '/api/export'), 200);
+});
+
+// { name: contents } of a zip, read through its directory at the end
+function unzip(zip) {
+  const files = {};
+  let at = zip.readUInt32LE(zip.lastIndexOf('PK\x05\x06') + 16);
+  while (zip.readUInt32LE(at) === 0x02014b50) {
+    const [method, size, nameLength, extra, comment, start] = [
+      zip.readUInt16LE(at + 10),
+      zip.readUInt32LE(at + 20),
+      zip.readUInt16LE(at + 28),
+      zip.readUInt16LE(at + 30),
+      zip.readUInt16LE(at + 32),
+      zip.readUInt32LE(at + 42),
+    ];
+    const data = start + 30 + zip.readUInt16LE(start + 26) + zip.readUInt16LE(start + 28);
+    const bytes = zip.subarray(data, data + size);
+    files[zip.toString('utf8', at + 46, at + 46 + nameLength)] = method ? zlib.inflateRawSync(bytes) : bytes;
+    at += 46 + nameLength + extra + comment;
+  }
+  return files;
+}
 
 test('images: upload, types, limits, cleaning up', async (t) => {
   const { call, status, data, base } = await serve(

@@ -12,6 +12,7 @@ import { createAuth } from './lib/auth.js';
 import { limiter } from './lib/limits.js';
 import { search } from './lib/search.js';
 import { linksTo } from './lib/links.js';
+import { zip } from './lib/export.js';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const PORT = process.env.PORT || 3000;
@@ -188,6 +189,21 @@ app.get(
     const docs = await listed(req);
     const found = req.query.q ? search(docs, req.query.q) : docs;
     res.json(found.map(({ id, name, updated, lock, snippet }) => ({ id, name, updated, lock, snippet })));
+  }),
+);
+
+// everything the list shows, without passwords and histories
+const exports = limiter(20);
+app.get(
+  '/api/export',
+  wrap(async (req, res) => {
+    if (!can.list(req)) return deny(res, null, 'list');
+    if (!isMaster(req) && !exports.take(req.ip))
+      return res.status(429).json({ error: 'Too many downloads from here. Try again in an hour.' });
+    const file = await zip(await listed(req));
+    file.on('error', (e) => res.destroy(e));
+    res.attachment(`dndocs-${new Date().toISOString().slice(0, 10)}.zip`);
+    file.outputStream.pipe(res);
   }),
 );
 
