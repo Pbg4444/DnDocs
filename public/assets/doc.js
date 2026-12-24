@@ -419,14 +419,26 @@ function setMode(mode) {
 }
 
 function show(d) {
+  if (renderTimer) render(); // the blocks have to match the text for finding the place again
+  const top = preview.scrollTop;
+  const block = top > 1 && lastAnchor((a) => aTop(a) <= top + 1),
+    offset = block && top - aTop(block);
   doc = d;
-  dirty = false;
-  editor.value = d.content;
+  dirty = lost = false;
+  refused = null;
+  const lineNow = editor.update(d.content);
   nameEl.value = d.name;
-  slugEl.value = d.id;
+  if (document.activeElement !== slugEl) slugEl.value = d.id;
   document.title = d.name || d.id;
   setBanner('unsaved', null);
   render();
+  if (block) {
+    // stay on the text that was being read, wherever it went
+    const line = lineNow(+block.dataset.line),
+      same = lastAnchor((a) => +a.dataset.line <= line);
+    claim('both');
+    if (same) preview.scrollTo({ top: aTop(same) + offset, behavior: 'instant' });
+  }
   applyAccess();
 }
 
@@ -458,6 +470,7 @@ async function load(first = false) {
 
 function showScreen(message, ...actions) {
   // replaces the whole editor
+  doc = null;
   document.body.className = '';
   document.body.replaceChildren(el('div', { className: 'page' }, el('p', { textContent: message }), ...actions));
 }
@@ -500,12 +513,8 @@ async function save(opts = {}) {
   const body = { name: nameEl.value, content: editor.value, rev: doc.rev, ...opts };
   try {
     const r = await api(`/api/docs/${id}`, json('PUT', body), false);
-    if (r.status === 409) {
-      conflict('This doc changed elsewhere.');
-      return;
-    }
-    if (r.status === 404) {
-      gone('This document was deleted or moved. Your text is still here.');
+    if (r.status === 409 || r.status === 404) {
+      setTimeout(catchUp); // changed, moved or deleted elsewhere
       return;
     }
     if (r.status === 413) {
@@ -525,6 +534,7 @@ async function save(opts = {}) {
       return;
     }
     doc = await r.json();
+    refused = null;
     setBanner('unsaved', null);
     setBanner('toast', null);
     document.title = doc.name || doc.id;
@@ -552,9 +562,67 @@ async function recreate() {
     return;
   }
   doc = d;
+  lost = false;
   applyAccess();
   save({ force: true });
 }
+
+// ---- live updates: while the page is visible it asks every few seconds whether the document changed ----
+let lost = false, // deleted elsewhere
+  refused = null, // the revision that could not be merged with what was typed here
+  asking = false;
+
+async function catchUp() {
+  if (!doc || saving || asking) return;
+  const before = doc;
+  asking = true;
+  const r = await api(`/api/docs/${id}?rev=${refused || doc.rev}`, {}, false).catch(() => null);
+  const d = r && r.status !== 204 ? await r.json().catch(() => null) : null;
+  asking = false;
+  if (!r || doc !== before || saving || editor.view.composing) return; // things moved on: next time
+  if (r.status === 204 && lost) {
+    lost = false; // restored
+    setBanner('unsaved', null);
+    if (dirty) schedule();
+  } else if (r.status === 200 && d && d.rev !== doc.rev) takeIn(d);
+  else if (r.status === 404 && d?.movedTo) follow(d.movedTo);
+  else if (r.status === 404 && !lost) {
+    lost = true;
+    gone(`This document was deleted.${dirty || doc.canEdit ? ' Your text is still here.' : ''}`);
+  } else if (r.status === 401) {
+    if (!dirty) return lockedScreen(); // locked for viewing in the meantime
+    doc.canEdit = false;
+    applyAccess();
+  }
+}
+
+function takeIn(d) {
+  if (!dirty) return show(d);
+  // typed here and changed there: keep both if they are different lines
+  const text = (s) => s.replace(/\r\n?/g, '\n');
+  const content = DnDEditor.merge(text(doc.content), editor.value, text(d.content));
+  const name = DnDEditor.merge(doc.name, nameEl.value, d.name);
+  if (content === null || name === null) {
+    refused = d.rev;
+    conflict('This doc changed elsewhere.');
+    return;
+  }
+  show({ ...d, name, content });
+  doc = d;
+  if (content !== text(d.content) || name !== d.name) schedule();
+}
+
+function follow(newId) {
+  id = newId;
+  slugEl.value = id;
+  history.replaceState(null, '', pageUrl(location.hash.slice(1)));
+  toast(`This document is now at /${id}.`);
+  if (dirty) schedule();
+}
+
+const visible = () => document.visibilityState === 'visible';
+setInterval(() => visible() && catchUp(), 4000);
+document.addEventListener('visibilitychange', () => visible() && catchUp());
 
 nameEl.addEventListener('input', schedule);
 document.addEventListener('keydown', (e) => {

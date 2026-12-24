@@ -30,5 +30,5 @@ export default [
   browser('auth', common),
   browser('home', page),
   browser('doc', { ...page, DnDEditor: 'readonly' }),
-  browser('history', { ...page, ...doc }),
+  browser('history', { ...page, ...doc, DnDEditor: 'readonly' }),
 ];

@@ -292,6 +292,16 @@ test('trash: only for those who may see and delete the document', async (t) => {
   assert.equal(await status('PUT', '/api/docs/edit', { content: 'x', force: true }, { token: back.body.token }), 200);
 });
 
+test('asking for a newer version only', async (t) => {
+  const { call, status } = await serve(t);
+  const { rev } = (await call('POST', '/api/docs', { id: 'doc' })).body;
+  assert.equal(await status('GET', `/api/docs/doc?rev=${rev}`), 204);
+  await call('PUT', '/api/docs/doc', { content: 'new', rev });
+  assert.equal((await call('GET', `/api/docs/doc?rev=${rev}`)).body.content, 'new');
+  const { rev: latest } = (await call('PUT', '/api/docs/doc/security', { password: 'secret', lock: 'view' })).body;
+  assert.equal(await status('GET', `/api/docs/doc?rev=${latest}`), 401, 'locked stays locked');
+});
+
 test('old addresses lead to a renamed document', async (t) => {
   const { call, status } = await serve(t);
   await call('POST', '/api/docs', { id: 'aa' });

@@ -31,6 +31,10 @@ The gear (top left) opens the settings menu: **Download** (Markdown `.md`, or a 
 - Sessions are anonymous: a tab gets a random name, and others only see a short tag.
 - The last 100 versions are kept, as plain files in `data/.history/<id>/`. The history also holds text that was removed since, so it is only shown to those who may edit the document. It moves with the document's id.
 
+## Editing together
+
+Open pages, embeds included, pick up changes within a few seconds, without losing the reader's place. When two people type at the same time, changes to different lines are merged. For changes to the same lines the page asks whether to load the latest version or overwrite it.
+
 ## Deleting and renaming
 
 - A deleted document goes to the trash, with its history. "Recently deleted" on the homepage restores it for 30 days, or deletes it for good. Whoever sees the document list sees the trash; whoever may delete a document may restore it. If the id was taken in the meantime, the document comes back with a number added.
