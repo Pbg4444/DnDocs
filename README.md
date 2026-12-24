@@ -37,7 +37,7 @@ Documents are kept in the `dndocs` volume. For your own settings, copy `config.d
 
 ## Menu and downloads
 
-The gear (top left) opens the settings menu: **Insert image** (in split and edit mode), **Download** (Markdown `.md`, or a self-contained `.html` with the styling inlined), **Edit history**, **Document security**, the **theme switch**, and **Delete document**. Ctrl/Cmd+S opens it with Download expanded; there is nothing to save by hand because edits autosave.
+The gear (top left) opens the settings menu: **Insert image** (in split and edit mode), **Download** (Markdown `.md`, or a self-contained `.html` with the styling inlined), **Edit history**, **Document security**, the **theme switch**, and **Delete document**. Ctrl/Cmd+S opens it with Download expanded; there is nothing to save by hand because edits autosave. Printing (or "Save as PDF") gives the document alone, in every mode.
 
 ## Edit history
 
