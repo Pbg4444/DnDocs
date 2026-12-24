@@ -26,10 +26,6 @@
           </svg>
         </button>
       </div>
-      <div id="locked" hidden>
-        <p class="empty">The homepage is locked.</p>
-        <button data-unlock>Enter password</button>
-      </div>
       <div id="home" hidden>
         <form class="create" id="create">
           <input id="name" placeholder="Document name" autocomplete="off" />
@@ -43,19 +39,19 @@
           <button type="submit">Create document</button>
         </form>
         <p class="error" id="error" role="alert"></p>
-        <div class="listbar">
+        <div class="listbar" id="listbar">
           <h2>Documents</h2>
           <button class="linkish" id="relock" title="Forget the master password on this browser">Lock</button>
         </div>
         <ul class="docs" id="docs"></ul>
         <div class="lockbox" id="lockbox">
-          <button class="lockbig" data-unlock title="Unlock the document list" aria-label="Unlock the document list">
+          <button class="lockbig" id="unlock" title="Enter the master password" aria-label="Enter the master password">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <rect x="5" y="11" width="14" height="9" rx="2" />
               <path d="M8 11V8a4 4 0 0 1 8 0v3" />
             </svg>
           </button>
-          <span>Documents are locked</span>
+          <span id="lockText"></span>
         </div>
       </div>
     </div>

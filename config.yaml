@@ -5,17 +5,16 @@ security:
   # Empty = no master password. Keep this file private (e.g. chmod 600).
   master_password: ''
 
-  # Creating a document needs the master password.
+  # Creating a document needs the master password. The homepage shows a lock instead of the Create form.
   ask_password_for_creating_docs: false
 
   # Editing any document needs the master password.
   # (A document with its own password uses that password instead; the master password still works.)
   ask_password_for_editing_docs: false
 
-  # The whole homepage needs the master password before it shows anything. Creating documents then
-  # needs it too, whatever ask_password_for_creating_docs says.
-  # Without this, the homepage always offers Create; the document list below it is open to everyone
-  # when there is no master password, and behind a lock icon (master password) when there is one.
+  # The list of documents on the homepage needs the master password. It shows a lock instead.
+  # Together with ask_password_for_creating_docs, a single lock covers both.
+  # false = everyone sees the id and name of every document, except those locked for viewing.
   ask_password_for_viewing_homepage: false
 
   # Deleting a document (for good, with its edit history) needs the master password, or that
