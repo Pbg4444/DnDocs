@@ -47,14 +47,50 @@ function row(d) {
       lock,
       el('span', { className: 'i', textContent: `/${d.id}` }),
       el('span', { className: 'd', textContent: new Date(d.updated).toLocaleDateString() }),
+      ...(d.snippet ? [el('span', { className: 'snippet' }, ...marked(d.snippet))] : []),
     ),
   );
 }
 
+// ---- search ----
+const searchEl = $('#search');
+let searchTimer,
+  asked = 0;
+const query = () => searchEl.value.trim();
+
+// the words that were searched for stand out
+function marked(text) {
+  const words = query()
+    .split(/\s+/)
+    .map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const parts = text.split(new RegExp(`(${words.join('|')})`, 'gi'));
+  return parts.map((part, i) => (i % 2 ? el('mark', { textContent: part }) : part));
+}
+
+async function renderList() {
+  const mine = ++asked; // a slow answer must not replace a later one
+  const q = query();
+  const r = await DnAuth.api(`/api/docs${q ? `?q=${encodeURIComponent(q)}` : ''}`, {}, { prompt: false }).catch(
+    () => null,
+  );
+  const docs = r?.ok ? await r.json() : null;
+  if (mine !== asked) return;
+  if (!q) searchEl.hidden = !docs?.length;
+  const nothing = !docs ? "Couldn't load the documents." : q ? 'Nothing found.' : 'No documents yet.';
+  $('#docs').replaceChildren(
+    ...(docs?.length ? docs.map(row) : [el('li', { className: 'empty', textContent: nothing })]),
+  );
+}
+searchEl.addEventListener('input', () => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(renderList, query() ? 200 : 0);
+});
+
 async function render() {
   const cfg = await (await DnAuth.api('/api/config')).json(); // what this browser may do, given its saved password
   if (!cfg.isMaster) DnAuth.forgetMaster(); // stale token
-  const docs = cfg.canList ? await (await DnAuth.api('/api/docs', {}, { prompt: false })).json() : [];
+  searchEl.hidden ||= !cfg.canList;
+  if (cfg.canList) await renderList();
 
   $('#create').hidden = $('#error').hidden = !cfg.canCreate;
   $('#docs').hidden = !cfg.canList;
@@ -66,9 +102,6 @@ async function render() {
   $('#lockText').textContent = cfg.canList ? 'Creating documents is locked' : 'Documents are locked';
   (cfg.canCreate ? $('#docs') : $('#create')).before(lockbox); // in the place of what it locks
 
-  $('#docs').replaceChildren(
-    ...(docs.length ? docs.map(row) : [el('li', { className: 'empty', textContent: 'No documents yet.' })]),
-  );
   $('#home').hidden = false;
   if (cfg.canList) await renderTrash();
   else $('#trash').hidden = true;

@@ -323,6 +323,29 @@ test('old addresses lead to a renamed document', async (t) => {
   assert.equal((await call('GET', '/api/docs/bb')).body.movedTo, undefined);
 });
 
+test('search', async (t) => {
+  const { call, token } = await serve(t, { master_password: 'master' });
+  const master = await token('master');
+  const make = async (id, name, content, lock) => {
+    await call('POST', '/api/docs', { id, name });
+    await call('PUT', `/api/docs/${id}`, { content, force: true });
+    if (lock) await call('PUT', `/api/docs/${id}/security`, { password: 'secret', lock }, { token: master });
+  };
+  await make('soup', 'Tomato soup', 'Boil the water.');
+  await make('notes', 'Notes', `${'word '.repeat(50)}\nbuy TOMATO seeds (a.*b)\n${'word '.repeat(50)}`);
+  await make('hidden', 'Tomato secrets', 'tomato', 'view');
+  const find = async (q, options) =>
+    (await call('GET', `/api/docs?q=${encodeURIComponent(q)}`, undefined, options)).body.map((d) => d.id);
+  assert.deepEqual(await find('tomato'), ['soup', 'notes'], 'names first; locked for viewing is left out');
+  assert.deepEqual(await find('  tomato   WATER '), ['soup'], 'every word, in the name or the text');
+  assert.deepEqual(await find('a.*b'), ['notes'], 'not a pattern');
+  assert.deepEqual(await find('nowhere'), []);
+  assert.deepEqual(await find('tomato secrets', { token: master }), ['hidden']);
+  const [, { snippet, content }] = (await call('GET', '/api/docs?q=tomato')).body;
+  assert.match(snippet, /^….*buy TOMATO seeds.*…$/);
+  assert.equal(content, undefined);
+});
+
 test('images: upload, types, limits, cleaning up', async (t) => {
   const { call, status, data, base } = await serve(
     t,
