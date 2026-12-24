@@ -18,9 +18,9 @@ const editor = DnDEditor.create({
     schedule();
   },
   onImages: (images, pos) => addImages(images, pos),
+  onLayout: () => requestAnimationFrame(() => sync.follow()),
 });
 editor.setReadOnly(true); // until the document has loaded
-const eScroll = editor.scroller;
 
 const md = createMarkdown({ embed });
 
@@ -29,7 +29,6 @@ let doc,
   saving = false,
   timer,
   cfg = { documentSecurity: false };
-let anchors = []; // the preview's blocks that know their source lines, in document order
 
 // ---- one notice bar under the toolbar; the most important message wins, in this order: ----
 const banners = {};
@@ -92,6 +91,9 @@ const rail = $('.rail'),
 const linked = el('p', { className: 'linked', hidden: true }); // the documents that link to this one
 const pad = el('div'); // spacer so even the last chapter can scroll to the top
 preview.append(linked, pad);
+let renderTimer,
+  renderCost = 0;
+const sync = createSync({ editor, preview, out, pad, busy: () => !!renderTimer }); // keeps the panes of the split view level
 let heads = [],
   tocSig = '',
   lastCur = null;
@@ -192,6 +194,7 @@ function spy() {
 function jump(hid) {
   const h = document.getElementById(hid);
   if (!h) return;
+  sync.lead('preview');
   h.scrollIntoView({ block: 'start' });
   history.replaceState(null, '', pageUrl(hid));
 }
@@ -317,25 +320,12 @@ function restore() {
   }
 }
 
-// CodeMirror re-measures its line heights shortly after load, which shifts its scroll range;
-// put the source pane back level with the preview once it has settled.
-function alignEditor() {
-  if (!preview.clientHeight || !eScroll.clientHeight || !anchors.length) return;
-  claim('preview');
-  syncPreviewToEditor();
-}
-
 function settle() {
   // images load late and shift the layout; re-apply until the reader moves
   settling = true;
   setTimeout(() => {
     settling = false;
   }, 4000);
-  [120, 500].forEach((ms) =>
-    setTimeout(() => {
-      if (!moved) alignEditor();
-    }, ms),
-  );
   out.querySelectorAll('img').forEach((img) => {
     if (!img.complete)
       img.addEventListener(
@@ -344,6 +334,7 @@ function settle() {
           if (settling && !moved) {
             fitPad();
             restore();
+            sync.lead('preview');
           }
         },
         { once: true },
@@ -351,7 +342,7 @@ function settle() {
   });
 }
 ['wheel', 'touchstart', 'mousedown', 'keydown'].forEach((ev) =>
-  [preview, eScroll].forEach((el) =>
+  [preview, editor.scroller].forEach((el) =>
     el.addEventListener(
       ev,
       () => {
@@ -369,16 +360,14 @@ preview.addEventListener('scroll', () => {
 addEventListener('pagehide', savePos);
 
 // ---- rendering, modes, loading ----
-let renderTimer,
-  renderCost = 0;
 function render() {
   clearTimeout(renderTimer);
   renderTimer = null;
   const start = performance.now();
   out.innerHTML = md.render(editor.value);
   colorCode(out);
-  anchors = [...out.querySelectorAll('[data-line]')];
   indexHeadings();
+  sync.changed();
   renderCost = performance.now() - start;
 }
 // While typing: at once in a short document. The longer a redraw takes, the longer it waits for a pause.
@@ -388,18 +377,18 @@ function renderSoon() {
 }
 
 function setMode(mode) {
+  const line = doc ? sync.line() : 0;
   document.body.className = `mode-${mode}`;
   document
     .querySelectorAll('[data-mode]')
     .forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)));
   fitPad();
+  sync.goTo(line);
 }
 
 function show(d) {
   if (renderTimer) render(); // the blocks have to match the text for finding the place again
-  const top = preview.scrollTop;
-  const block = top > 1 && lastAnchor((a) => aTop(a) <= top + 1),
-    offset = block && top - aTop(block);
+  const spot = sync.spot();
   doc = d;
   dirty = lost = false;
   refused = null;
@@ -409,13 +398,7 @@ function show(d) {
   document.title = d.name || d.id;
   setBanner('unsaved', null);
   render();
-  if (block) {
-    // stay on the text that was being read, wherever it went
-    const line = lineNow(+block.dataset.line),
-      same = lastAnchor((a) => +a.dataset.line <= line);
-    claim('both');
-    if (same) preview.scrollTo({ top: aTop(same) + offset, behavior: 'instant' });
-  }
+  if (spot) sync.backTo({ line: lineNow(spot.line), past: spot.past }); // on the text that was being read, wherever it went
   applyAccess();
 }
 
@@ -440,7 +423,7 @@ async function load(first = false) {
   if (first) {
     fitPad();
     restore();
-    alignEditor();
+    sync.lead('preview');
     settle();
     if (!embed) showLinked();
   }
@@ -620,72 +603,6 @@ document.addEventListener('keydown', (e) => {
   } // autosave has it covered: offer a download instead
 });
 
-// ---- split view: scroll sync by TEXT position, not pixels ----
-// Every rendered block knows its source lines, so both panes stay on the same text even though
-// the fonts, widths and line wrapping differ. `driver` stops the two panes echoing each other.
-const aTop = (el) => el.getBoundingClientRect().top - preview.getBoundingClientRect().top + preview.scrollTop;
-
-const clamp01 = (x) => Math.min(1, Math.max(0, x));
-
-function lastAnchor(test) {
-  // binary search: the last block for which test() holds
-  let lo = 0,
-    hi = anchors.length;
-  while (lo < hi) {
-    const m = (lo + hi) >> 1;
-    if (test(anchors[m])) lo = m + 1;
-    else hi = m;
-  }
-  return anchors[lo - 1];
-}
-const linesOf = (el) => {
-  const start = +el.dataset.line;
-  return { start, count: Math.max(1, el.dataset.end - start) };
-};
-
-function previewTopForLine(line) {
-  // source line (fractional) -> where that text sits in the preview
-  const el = lastAnchor((a) => +a.dataset.line <= line);
-  if (!el) return 0;
-  const { start, count } = linesOf(el);
-  return aTop(el) + clamp01((line - start) / count) * el.getBoundingClientRect().height;
-}
-
-function lineForPreviewTop(top) {
-  // preview scroll position -> the source line (fractional) shown there
-  const el = lastAnchor((a) => aTop(a) <= top + 1);
-  if (!el) return 0;
-  const { start, count } = linesOf(el);
-  return start + clamp01((top - aTop(el)) / (el.getBoundingClientRect().height || 1)) * count;
-}
-
-let driver = null,
-  driverTimer;
-function claim(who) {
-  driver = who;
-  clearTimeout(driverTimer);
-  driverTimer = setTimeout(() => {
-    driver = null;
-  }, 150);
-}
-function syncPreviewToEditor() {
-  // put the editor on the text the preview shows
-  if (preview.scrollTop <= 1) eScroll.scrollTo({ top: 0, behavior: 'instant' });
-  else editor.scrollToLine(lineForPreviewTop(preview.scrollTop));
-}
-function sync(from) {
-  if (!preview.clientHeight || !eScroll.clientHeight || !anchors.length) return; // single-pane modes, empty docs
-  if (driver && driver !== from) return; // this event was caused by the other pane
-  claim(from);
-  if (from === 'editor')
-    preview.scrollTo({
-      top: eScroll.scrollTop <= 1 ? 0 : Math.max(0, previewTopForLine(editor.lineAtScroll())),
-      behavior: 'instant',
-    });
-  else syncPreviewToEditor();
-}
-eScroll.addEventListener('scroll', () => sync('editor'), { passive: true });
-preview.addEventListener('scroll', () => sync('preview'), { passive: true });
 document.querySelectorAll('[data-mode]').forEach((b) =>
   b.addEventListener('click', () => {
     setMode(b.dataset.mode);

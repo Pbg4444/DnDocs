@@ -31,8 +31,12 @@ export default [
   browser('home', page),
   browser('trash', page),
   browser('markdown', common),
-  { files: ['public/assets/markdown.js'], rules: { 'no-unused-vars': ['error', { vars: 'local' }] } },
-  browser('doc', { ...page, ...names('DnDEditor addImages colorCode createMarkdown headingId') }),
+  browser('sync'),
+  {
+    files: ['public/assets/markdown.js', 'public/assets/sync.js'],
+    rules: { 'no-unused-vars': ['error', { vars: 'local' }] },
+  },
+  browser('doc', { ...page, ...names('DnDEditor addImages colorCode createMarkdown createSync headingId') }),
   browser('history', { ...page, ...doc, DnDEditor: 'readonly' }),
   browser('images', { ...page, ...doc, DnDEditor: 'readonly' }),
 ];

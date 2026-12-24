@@ -35,7 +35,14 @@ const readOnly = new Compartment();
 export const imagesIn = (data) =>
   data?.getData('text/plain') ? [] : [...(data?.files || [])].filter((f) => f.type.startsWith('image/'));
 
-export function create({ parent, doc = '', placeholder: hint = '', onChange = () => {}, onImages = () => {} }) {
+export function create({
+  parent,
+  doc = '',
+  placeholder: hint = '',
+  onChange = () => {},
+  onImages = () => {},
+  onLayout = () => {},
+}) {
   let silent = false;
   const marks = new Set(); // places that move along with the text
   const take = (data, pos) => {
@@ -67,6 +74,7 @@ export function create({ parent, doc = '', placeholder: hint = '', onChange = ()
         EditorView.updateListener.of((u) => {
           if (u.docChanged) for (const m of marks) m.pos = u.changes.mapPos(m.pos, 1);
           if (u.docChanged && !silent) onChange();
+          if (u.geometryChanged && !u.docChanged) onLayout(); // line heights are estimates until they are seen
         }),
         EditorView.domEventHandlers({
           paste: (e) => take(e.clipboardData),
@@ -119,19 +127,20 @@ export function create({ parent, doc = '', placeholder: hint = '', onChange = ()
     setReadOnly(v) {
       view.dispatch({ effects: readOnly.reconfigure(EditorState.readOnly.of(!!v)) });
     },
-    // scroll sync works on text positions, not pixels: the (fractional) 0-based source line at the top of the pane...
-    lineAtScroll() {
-      const y = Math.max(0, view.scrollDOM.scrollTop - view.documentPadding.top);
-      const b = view.lineBlockAtHeight(y);
-      return view.state.doc.lineAt(b.from).number - 1 + Math.min(1, Math.max(0, (y - b.top) / (b.height || 1)));
+    // for scroll sync: lines are 0-based, heights are measured from the top of the scrolled content
+    get lines() {
+      return view.state.doc.lines;
     },
-    // ...and scrolling so that a (fractional) source line is at the top
+    topOf: (line) => view.documentPadding.top + view.lineBlockAt(view.state.doc.line(line + 1).from).top,
+    lineAt(y) {
+      const inText = Math.max(0, y - view.documentPadding.top),
+        block = view.lineBlockAtHeight(inText);
+      const part = Math.min(1, Math.max(0, (inText - block.top) / (block.height || 1)));
+      return view.state.doc.lineAt(block.from).number - 1 + part;
+    },
     scrollToLine(line) {
-      const doc = view.state.doc,
-        i = Math.min(doc.lines - 1, Math.max(0, Math.floor(line)));
-      const b = view.lineBlockAt(doc.line(i + 1).from),
-        f = i === Math.floor(line) ? line - i : 0;
-      view.scrollDOM.scrollTo({ top: view.documentPadding.top + b.top + f * b.height, behavior: 'instant' });
+      const at = view.state.doc.line(Math.min(view.state.doc.lines, Math.floor(line) + 1)).from;
+      view.dispatch({ effects: EditorView.scrollIntoView(at, { y: 'start', yMargin: 0 }) });
     },
     focus: () => view.focus(),
   };
