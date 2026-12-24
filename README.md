@@ -29,19 +29,19 @@ Everything is optional; the defaults leave the site fully open, as before. Resta
 | `master_password` | empty | One password that unlocks everything, including every document's own password |
 | `ask_password_for_creating_docs` | false | Creating documents needs the master password |
 | `ask_password_for_editing_docs` | false | Editing any document needs the master password |
-| `ask_password_for_viewing_homepage` | false | The whole homepage (Create form too) needs the master password. Otherwise only the document list is locked, and only when a master password is set |
+| `ask_password_for_viewing_homepage` | false | The whole homepage needs the master password, and so does creating documents. Otherwise only the document list is locked, and only when a master password is set |
 | `document_specific_security` | true | Documents can have their own password (gear menu > Document security) |
 | `ask_password_for_editing_document_security` | true | Changing a document's security needs the master password, or that document's own password once it has one |
 
 - The **list of documents** is open to everyone when there is no `master_password`, and master-password only when there is one (it reveals every id and name). Documents locked for viewing are left out of an open list.
 - A document password protects **editing** (anyone can still read) or **viewing and editing**.
 - A document's own password replaces `ask_password_for_editing_docs` for that document; the master password always works.
-- The three `ask_password_for_*` options need `master_password`; the server refuses to start otherwise rather than quietly staying open.
+- `ask_password_for_creating_docs`, `ask_password_for_editing_docs` and `ask_password_for_viewing_homepage` need `master_password`; the server refuses to start otherwise rather than quietly staying open.
 - Passwords are checked on the server (document passwords are stored as scrypt hashes in the document's front matter). A correct password gives the browser a signed token, kept in `localStorage`; changing a password signs everyone out of that document. After 8 wrong passwords an IP waits 10 minutes. Behind nginx, `X-Forwarded-For` is trusted from localhost (`TRUST_PROXY` to change).
 - `data/.secret` holds the token signing key. Keep `data/` and `config.yaml` private. Serve over HTTPS: passwords are sent to the server when you unlock.
 
 ## Notes
-- Docs are `data/<id>.md` with a one-line front matter for the name. `git init data/` later for history.
+- Docs are `data/<id>.md` with a one-line front matter for the name, up to 1 MB each.
 - Autosave (800ms). Saves send the last-seen revision; if the file changed elsewhere you get Load latest / Overwrite.
 - Editor: CodeMirror 6 in markdown mode (syntax hints, no WYSIWYG). The bundle is prebuilt in `public/assets/editor.bundle.js`; to change it edit `src/editor.js` and run `npm run build`. `npm install --omit=dev` is enough to run the server.
 - Rendering: markdown-it (CommonMark + GFM tables, strikethrough, task lists), with single newlines as line breaks (like HackMD). Raw HTML is disabled.

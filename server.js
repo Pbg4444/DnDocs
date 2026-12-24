@@ -17,7 +17,7 @@ const auth = createAuth({ dataDir: store.DIR, master: S.master_password });
 const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', process.env.TRUST_PROXY || 'loopback'); // nginx on the same machine
-app.use(express.json({ limit: '1mb' }));
+app.use(express.json({ limit: '3mb' })); // a 1 MB document (the store's limit) grows when its quotes and newlines are escaped
 app.use((req, res, next) => {
   if (FRAME_ANCESTORS) res.set('Content-Security-Policy', `frame-ancestors ${FRAME_ANCESTORS}`);
   next();
@@ -37,7 +37,7 @@ const isMaster = (req) => req.grants.master;
 const hasDocPw = (rec) => S.document_specific_security && !!rec.pw;
 const docGrant = (req, rec) => hasDocPw(rec) && req.grants.docs[rec.id] === auth.pwVersion(rec.pw);
 const can = {
-  create: (req) => !S.ask_password_for_creating_docs || isMaster(req),
+  create: (req) => isMaster(req) || !(S.ask_password_for_creating_docs || S.ask_password_for_viewing_homepage),
   view: (req, rec) => !(hasDocPw(rec) && rec.lock === 'view') || isMaster(req) || docGrant(req, rec),
   edit: (req, rec) => isMaster(req) || (hasDocPw(rec) ? docGrant(req, rec) : !S.ask_password_for_editing_docs),
   // whoever may edit, except that a document's first password can be reserved for the master password
@@ -72,15 +72,15 @@ app.get('/api/config', (req, res) => res.json({ documentSecurity: S.document_spe
 
 // trade a password for a signed token (master password, or the password of document `id`)
 app.post('/api/auth', wrap(async (req, res) => {
-  if (auth.limited(req.ip)) return res.status(429).json({ error: 'Too many wrong passwords. Try again in a few minutes.' });
   const { password, id } = req.body || {};
   if (typeof password !== 'string' || !password || password.length > 500) return res.status(400).json({ error: 'Enter a password.' });
-  if (auth.isMasterPassword(password)) return res.json({ kind: 'master', token: auth.masterToken() });
+  if (!auth.attempt(req.ip)) return res.status(429).json({ error: 'Too many wrong passwords. Try again in a few minutes.' });
+  const right = (answer) => { auth.wasRight(req.ip); res.json(answer); };
+  if (auth.isMasterPassword(password)) return right({ kind: 'master', token: auth.masterToken() });
   if (id && S.document_specific_security) {
     const rec = await store.get(String(id)).catch(() => null);
-    if (rec?.pw && await auth.check(password, rec.pw)) return res.json({ kind: 'doc', id: rec.id, token: auth.docToken(rec.id, rec.pw) });
+    if (rec?.pw && await auth.check(password, rec.pw)) return right({ kind: 'doc', id: rec.id, token: auth.docToken(rec.id, rec.pw) });
   }
-  auth.fail(req.ip);
   res.status(403).json({ error: 'Wrong password.' });
 }));
 
@@ -156,7 +156,7 @@ app.get('/:id', (req, res) => {
 
 app.use((err, req, res, next) => {
   const tooBig = err.type === 'entity.too.large';
-  res.status(tooBig ? 413 : err.status || 500).json({ error: tooBig ? 'Doc too large (1 MB max).' : 'Bad request.' });
+  res.status(tooBig ? 413 : err.status || 500).json({ error: tooBig ? store.TOO_LARGE : 'Bad request.' });
 });
 
 app.listen(PORT, () => console.log(`DnDocs on http://localhost:${PORT}`));
