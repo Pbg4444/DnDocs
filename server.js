@@ -190,9 +190,9 @@ app.get('/:id', (req, res) => {
   res.sendFile(path.join(root, 'public/doc.html'));
 });
 
-app.use((err, req, res, next) => {
+app.use((err, req, res, _next) => { // express recognises error handlers by their four arguments
   const tooBig = err.type === 'entity.too.large';
   res.status(tooBig ? 413 : err.status || 500).json({ error: tooBig ? store.TOO_LARGE : 'Bad request.' });
 });
 
-app.listen(PORT, () => console.log(`DnDocs on http://localhost:${PORT}`));
+const server = app.listen(PORT, () => console.log(`DnDocs on http://localhost:${server.address().port}`));

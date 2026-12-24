@@ -54,5 +54,8 @@ Everything is optional; the defaults leave the site fully open, as before. Resta
 - Rendering: markdown-it (CommonMark + GFM tables, strikethrough, task lists), with single newlines as line breaks (like HackMD). Raw HTML is disabled.
 - No accounts, and only wrong passwords are rate limited: put a reverse proxy with a rate limit in front if it is public.
 
+## Development
+`npm run lint` checks the code with ESLint, and `npm test` runs the API and history tests against a temporary server and data folder. Both need Node 20.19 or newer; running the server needs 18.
+
 ## License
 [GPL-3.0](LICENSE)
