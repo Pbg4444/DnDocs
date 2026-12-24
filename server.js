@@ -10,6 +10,7 @@ import { DIR } from './lib/files.js';
 import { loadConfig } from './lib/config.js';
 import { createAuth } from './lib/auth.js';
 import { limiter } from './lib/limits.js';
+import { search } from './lib/search.js';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const PORT = process.env.PORT || 3000;
@@ -175,12 +176,17 @@ app.post(
 );
 
 // Documents locked for viewing are left out, unless it is the master password that asks.
+const listed = async (req) => {
+  const docs = (await store.all()).map((d) => (S.document_specific_security ? d : { ...d, lock: null }));
+  return docs.filter((d) => d.lock !== 'view' || isMaster(req));
+};
 app.get(
-  '/api/docs',
+  '/api/docs', // ?q=words to search for
   wrap(async (req, res) => {
     if (!can.list(req)) return deny(res, null, 'list');
-    const docs = (await store.list()).map((d) => (S.document_specific_security ? d : { ...d, lock: null }));
-    res.json(docs.filter((d) => d.lock !== 'view' || isMaster(req)));
+    const docs = await listed(req);
+    const found = req.query.q ? search(docs, req.query.q) : docs;
+    res.json(found.map(({ id, name, updated, lock, snippet }) => ({ id, name, updated, lock, snippet })));
   }),
 );
 

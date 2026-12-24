@@ -31,6 +31,10 @@ The gear (top left) opens the settings menu: **Insert image**, **Download** (Mar
 - Sessions are anonymous: a tab gets a random name, and others only see a short tag.
 - The last 100 versions are kept, as plain files in `data/.history/<id>/`. The history also holds text that was removed since, so it is only shown to those who may edit the document. It moves with the document's id.
 
+## Search
+
+The homepage searches names, ids and text. A document has to contain every word; matches in the name come first. Documents locked for viewing are only found with the master password.
+
 ## Editing together
 
 Open pages, embeds included, pick up changes within a few seconds, without losing the reader's place. When two people type at the same time, changes to different lines are merged. For changes to the same lines the page asks whether to load the latest version or overwrite it.

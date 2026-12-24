@@ -630,6 +630,14 @@ main {
   margin: 0 0 1rem;
   min-height: 1.2em;
 }
+.search {
+  width: 100%;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 0.45rem 0.6rem;
+  margin-bottom: 0.75rem;
+}
 .docs {
   list-style: none;
   margin: 0;
@@ -658,6 +666,21 @@ main {
 .docs .d {
   color: var(--muted);
   font-size: 0.85rem;
+}
+.docs a:has(.snippet) {
+  flex-wrap: wrap;
+  row-gap: 0.1rem;
+}
+.docs .snippet {
+  flex: 0 0 100%;
+  color: var(--muted);
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+mark {
+  background: var(--warn);
+  color: var(--warn-ink);
+  border-radius: 2px;
 }
 .docs .lk {
   display: inline-flex;
