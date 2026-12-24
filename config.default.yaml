@@ -1,4 +1,10 @@
-# DnDocs configuration. Restart the server after changing this file.
+# DnDocs configuration: every option with its default.
+# The server reads config.yaml, not config.default.yaml. Copy the default file once and edit the copy:
+#
+#     cp config.default.yaml config.yaml
+#
+# Restart the server after changing config.yaml. Only the master password is required: any other option that
+# is left out has the default shown here.
 # (Set CONFIG=/path/to/other.yaml to use a different file.)
 documents:
   # How documents open: view (the text), split (editor and text side by side) or edit (the editor).

@@ -2,18 +2,24 @@
 
 Anonymous markdown pad: one doc per URL (`/<id>`), plain-text editor, split/view modes, iframe embeds.
 
-    npm ci && npm start        # http://localhost:3000
+    npm ci
+    cp config.default.yaml config.yaml    # then edit config.yaml: change the master password
+    npm start                             # http://localhost:3000
 
-The server needs a master password to start. `config.yaml` comes with the placeholder `admin`: change it, or set `MASTER_PASSWORD`.
+## Configuration
+
+Your settings go in `config.yaml`, a copy of `config.default.yaml`. Edit only the copy: the server does not read `config.default.yaml`. Git ignores `config.yaml`, so your password stays out of the repository and updates leave your settings alone. Options you leave out have their default, so an older copy keeps working. Restart the server after editing.
+
+The server needs a master password to start. The placeholder `admin` works, with a warning: change it, or set `MASTER_PASSWORD`. With `MASTER_PASSWORD` set, `config.yaml` is optional.
 
 Env: `PORT`, `DATA_DIR` (default `./data`), `CONFIG` (default `./config.yaml`), `MASTER_PASSWORD` (wins over the one in the config file), `TRUST_PROXY`, `FRAME_ANCESTORS` (space-separated origins allowed to embed; unset = anyone).
 
-With Docker:
+## Docker
 
     docker build -t dndocs .
     docker run -d --name dndocs -p 3000:3000 -v dndocs:/data -e MASTER_PASSWORD=… dndocs
 
-Documents are kept in the `dndocs` volume. Add `-v ./config.yaml:/app/config.yaml:ro` for your own settings. With a reverse proxy in front, add `-e TRUST_PROXY=uniquelocal`, so that the limits count visitors and not the proxy.
+Documents are kept in the `dndocs` volume. For your own settings, copy `config.default.yaml` to `config.yaml` as above, edit it and add `-v ./config.yaml:/app/config.yaml:ro`. With a reverse proxy in front, add `-e TRUST_PROXY=uniquelocal`, so that the limits count visitors and not the proxy.
 
 ## URLs
 
@@ -70,7 +76,7 @@ Paste an image, drop it into the editor, or use the gear menu > Insert image (ph
 
 ## Security (`config.yaml`)
 
-Everything is optional; the defaults leave the site fully open, as before. Restart after editing.
+Everything is optional; the defaults leave the site fully open, as before.
 
 | option                                       | default | meaning                                                                                                                                                                           |
 | -------------------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
