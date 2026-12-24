@@ -5,7 +5,6 @@ import { fileURLToPath } from 'node:url';
 import * as store from './lib/store.js';
 import * as history from './lib/history.js';
 import * as trash from './lib/trash.js';
-import * as forwards from './lib/forwards.js';
 import { DIR } from './lib/files.js';
 import { loadConfig } from './lib/config.js';
 import { createAuth } from './lib/auth.js';
@@ -56,6 +55,7 @@ app.use('/assets', express.static(path.join(root, 'public/assets')));
 const hasMaster = !!S.master_password;
 app.use('/api', (req, res, next) => {
   req.grants = auth.grants(req.get('x-auth'));
+  res.set('Cache-Control', 'no-store');
   next();
 });
 const isMaster = (req) => req.grants.master;
@@ -180,11 +180,13 @@ app.post(
   }),
 );
 
+// ?rev=<the revision I have>: nothing is sent when that is still the latest (open pages ask every few seconds)
 app.get(
   '/api/docs/:id',
   wrap(async (req, res) => {
     const rec = await store.get(req.params.id);
     if (!can.view(req, rec)) return deny(res, rec, 'view');
+    if (req.query.rev === rec.rev) return res.status(204).end();
     res.json(pub(rec, req));
   }),
 );
@@ -290,7 +292,7 @@ app.delete(
   wrap(async (req, res) => {
     const rec = await store.get(req.params.id);
     if (!can.edit(req, rec)) return deny(res, rec, 'edit');
-    await forwards.clear(rec.id);
+    await store.stopForwards(rec.id);
     res.status(204).end();
   }),
 );

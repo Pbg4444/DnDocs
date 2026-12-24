@@ -6,6 +6,9 @@ import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirro
 import { HighlightStyle, syntaxHighlighting, indentUnit } from '@codemirror/language';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { tags as t } from '@lezer/highlight';
+import { changes } from './diff.js';
+
+export { diffLines, merge } from './diff.js';
 
 // Colors come from CSS variables (--hl-*), so light/dark themes just work.
 // Order matters: later rules win, so headings recolor their own # marks.
@@ -62,14 +65,23 @@ export function create({ parent, doc = '', placeholder: hint = '', onChange = ()
     get value() {
       return view.state.doc.toString();
     },
-    set value(v) {
-      // programmatic load: no onChange, not undoable
-      silent = true;
-      view.dispatch({
-        changes: { from: 0, to: view.state.doc.length, insert: v },
+    // Put another text in: no onChange, not undoable. Only what differs is replaced, so the cursor stays on
+    // its text. Returns a function that tells where a (0-based) line went.
+    update(text) {
+      const before = view.state.doc,
+        changed = view.state.changes(changes(before.toString(), text));
+      const tr = view.state.update({
+        changes: changed,
+        effects: view.scrollSnapshot().map(changed),
         annotations: Transaction.addToHistory.of(false),
       });
-      silent = false;
+      silent = true;
+      try {
+        view.dispatch(tr);
+      } finally {
+        silent = false;
+      }
+      return (line) => tr.newDoc.lineAt(changed.mapPos(before.line(line + 1).from, 1)).number - 1;
     },
     get scroller() {
       return view.scrollDOM;
