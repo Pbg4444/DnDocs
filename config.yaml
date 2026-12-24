@@ -35,3 +35,13 @@ security:
 limits:
   # New documents one visitor can create in an hour. The master password has no limit. 0 = no limit.
   new_docs_per_hour: 30
+
+  # Pictures in documents. The largest one that can be uploaded, in MB (photos are made smaller first).
+  # 0 = no uploads. Whoever can edit a document can add pictures to it.
+  image_size_mb: 5
+
+  # Pictures one visitor can upload in an hour. The master password has no limit. 0 = no limit.
+  images_per_hour: 60
+
+  # The space all pictures together can take, in MB. 0 = no limit.
+  images_total_mb: 1000

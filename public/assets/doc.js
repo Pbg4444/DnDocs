@@ -17,6 +17,7 @@ const editor = DnDEditor.create({
     renderSoon();
     schedule();
   },
+  onImages: (images, pos) => addImages(images, pos),
 });
 editor.setReadOnly(true); // until the document has loaded
 const eScroll = editor.scroller;
@@ -51,11 +52,11 @@ let doc,
   cfg = { documentSecurity: false, hasMaster: false };
 let anchors = []; // the preview's blocks that know their source lines, in document order
 
-// ---- one notice bar under the toolbar; the most important message wins: unsaved > locked > toast ----
+// ---- one notice bar under the toolbar; the most important message wins, in this order: ----
 const banners = {};
 function setBanner(kind, text, actions = []) {
   banners[kind] = text ? { text, actions } : null;
-  const k = ['unsaved', 'locked', 'toast'].find((x) => banners[x]);
+  const k = ['unsaved', 'locked', 'upload', 'toast'].find((x) => banners[x]);
   notice.hidden = !k || embed;
   if (!k) return;
   noticeText.textContent = banners[k].text;
@@ -765,6 +766,7 @@ function applyAccess() {
   lockBtn.title = locked ? 'Locked: click to enter the password' : 'Password protected: click for security settings';
   secBtn.hidden = !cfg.documentSecurity;
   $('#histBtn').hidden = $('#delBtn').hidden = false;
+  $('#imgBtn').hidden = locked || !cfg.imageMb;
   setBanner(
     'locked',
     locked
@@ -794,7 +796,7 @@ async function unlockEdit() {
   if (dirty && doc.canEdit) schedule();
 }
 
-// ---- settings menu (gear): Download > Markdown / HTML, Edit history, Document security, theme, Delete ----
+// ---- settings menu (gear): Insert image, Download > Markdown / HTML, Edit history, Document security, theme, Delete ----
 const subOpen = (open) => {
   dl.classList.toggle('open', open);
   dlBtn.setAttribute('aria-expanded', String(open));

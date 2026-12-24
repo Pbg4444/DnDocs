@@ -323,6 +323,71 @@ test('old addresses lead to a renamed document', async (t) => {
   assert.equal((await call('GET', '/api/docs/bb')).body.movedTo, undefined);
 });
 
+test('images: upload, types, limits, cleaning up', async (t) => {
+  const { call, status, data, base } = await serve(
+    t,
+    { master_password: 'master', ask_password_for_deleting_docs: false },
+    { image_size_mb: 0.001, images_per_hour: 4, images_total_mb: 0.002 },
+  );
+  const PNG = Buffer.from('89504e470d0a1a0a00000000', 'hex');
+  const upload = async (id, body, headers = {}) => {
+    const r = await fetch(`${base}/api/docs/${id}/images`, { method: 'POST', body, headers });
+    return { status: r.status, ...(await r.json()) };
+  };
+  await call('POST', '/api/docs', { id: 'doc' });
+  await call('POST', '/api/docs', { id: 'other' });
+  assert.equal((await upload('nope', PNG)).status, 404);
+  assert.equal(
+    (await upload('doc', '<svg xmlns="http://www.w3.org/2000/svg"/>', { 'content-type': 'image/svg+xml' })).status,
+    400,
+  );
+  assert.equal((await upload('doc', '{}', { 'content-type': 'application/json' })).status, 400);
+  assert.equal((await upload('doc', Buffer.concat([PNG, Buffer.alloc(2000)]))).status, 413);
+
+  const { url } = await upload('doc', PNG, { 'content-type': 'text/html' });
+  assert.match(url, /^\/i\/[0-9a-f]{32}\.png$/);
+  const got = await fetch(base + url);
+  assert.deepEqual(Buffer.from(await got.arrayBuffer()), PNG);
+  assert.equal(got.headers.get('content-type'), 'image/png');
+  assert.match(got.headers.get('content-security-policy'), /sandbox/);
+  assert.match(got.headers.get('cache-control'), /immutable/);
+  for (const path of ['/i/', '/i/x.png', '/i/..%2fdoc.md', '/i/%2e%2e/doc.md'])
+    assert.equal(await status('GET', path), 404, path);
+
+  const second = (await upload('doc', PNG)).url;
+  const third = (await upload('doc', Buffer.concat([PNG, Buffer.alloc(900)]))).url;
+  assert.ok(second && third);
+  const token = (await call('POST', '/api/auth', { password: 'master' })).body.token;
+  assert.equal((await upload('doc', Buffer.concat([PNG, Buffer.alloc(1000)]), { 'x-auth': token })).status, 201);
+  assert.equal((await upload('doc', Buffer.concat([PNG, Buffer.alloc(1000)]), { 'x-auth': token })).status, 507);
+  assert.equal((await upload('doc', PNG)).status, 201);
+  assert.equal((await upload('doc', PNG)).status, 429);
+
+  // deleting a document for good takes the pictures that only it uses
+  await call('PUT', '/api/docs/doc', { content: `![](${url})`, force: true });
+  await call('PUT', '/api/docs/doc', { content: `![](${second}) ![](${third})`, force: true }, { session: 'other' });
+  await call('PUT', '/api/docs/other', { content: `![](${base}${third})`, force: true });
+  await call('DELETE', '/api/docs/doc');
+  assert.equal(await status('GET', url), 200, 'still there while it can be restored');
+  const [{ key }] = (await call('GET', '/api/trash')).body;
+  await call('DELETE', `/api/trash/${key}`);
+  assert.deepEqual(
+    [await status('GET', url), await status('GET', second), await status('GET', third)],
+    [404, 404, 200],
+  );
+  assert.ok(fs.readdirSync(path.join(data, '.images')).includes(third.slice(3)));
+});
+
+test('images: need the right to edit, and can be off', async (t) => {
+  const locked = await serve(t, { master_password: 'master', ask_password_for_editing_docs: true });
+  await locked.call('POST', '/api/docs', { id: 'doc' });
+  assert.equal(await locked.status('POST', '/api/docs/doc/images'), 401);
+  const off = await serve(t, {}, { image_size_mb: 0 });
+  await off.call('POST', '/api/docs', { id: 'doc' });
+  assert.equal(await off.status('POST', '/api/docs/doc/images'), 403);
+  assert.equal((await off.call('GET', '/api/config')).body.imageMb, 0);
+});
+
 test('history: list, read, restore, rename', async (t) => {
   const { call, status } = await serve(t);
   await call('POST', '/api/docs', { id: 'doc' });

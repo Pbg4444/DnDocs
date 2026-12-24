@@ -31,8 +31,18 @@ const style = HighlightStyle.define([
 
 const readOnly = new Compartment();
 
-export function create({ parent, doc = '', placeholder: hint = '', onChange = () => {} }) {
+// Pasted or dropped pictures. A copy from an office program is both text and picture: then it is the text.
+export const imagesIn = (data) =>
+  data?.getData('text/plain') ? [] : [...(data?.files || [])].filter((f) => f.type.startsWith('image/'));
+
+export function create({ parent, doc = '', placeholder: hint = '', onChange = () => {}, onImages = () => {} }) {
   let silent = false;
+  const marks = new Set(); // places that move along with the text
+  const take = (data, pos) => {
+    const images = imagesIn(data);
+    if (images.length) onImages(images, pos);
+    return images.length > 0;
+  };
   const view = new EditorView({
     parent,
     state: EditorState.create({
@@ -55,7 +65,12 @@ export function create({ parent, doc = '', placeholder: hint = '', onChange = ()
           'aria-label': 'Markdown source',
         }),
         EditorView.updateListener.of((u) => {
+          if (u.docChanged) for (const m of marks) m.pos = u.changes.mapPos(m.pos, 1);
           if (u.docChanged && !silent) onChange();
+        }),
+        EditorView.domEventHandlers({
+          paste: (e) => take(e.clipboardData),
+          drop: (e, v) => take(e.dataTransfer, v.posAtCoords({ x: e.clientX, y: e.clientY }, false)),
         }),
       ],
     }),
@@ -83,6 +98,20 @@ export function create({ parent, doc = '', placeholder: hint = '', onChange = ()
       }
       return (line) => tr.newDoc.lineAt(changed.mapPos(before.line(line + 1).from, 1)).number - 1;
     },
+    mark(pos = view.state.selection.main.to) {
+      const mark = { pos };
+      marks.add(mark);
+      return mark;
+    },
+    insert(mark, text) {
+      const { empty, from } = view.state.selection.main;
+      view.dispatch({
+        changes: { from: mark.pos, insert: text },
+        selection: empty && from === mark.pos ? { anchor: from + text.length } : undefined, // go on typing after it
+        userEvent: 'input',
+      });
+    },
+    unmark: (mark) => marks.delete(mark),
     get scroller() {
       return view.scrollDOM;
     },
