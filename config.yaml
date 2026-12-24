@@ -18,7 +18,7 @@ security:
   # false = everyone sees the id and name of every document, except those locked for viewing.
   ask_password_for_viewing_homepage: false
 
-  # Deleting a document (for good, with its edit history) needs the master password, or that
+  # Deleting a document, and restoring it from the trash, needs the master password, or that
   # document's own password. If it has neither, it cannot be deleted from the browser.
   # false = whoever can edit a document can delete it.
   ask_password_for_deleting_docs: true
