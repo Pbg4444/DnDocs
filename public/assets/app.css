@@ -233,6 +233,7 @@ body:not([class]) main {
   grid-template-columns: minmax(0, 1fr);
 }
 .mode-edit .pane,
+.mode-view #imgBtn,
 .mode-view #editor {
   display: none;
 }
