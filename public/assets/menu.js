@@ -81,7 +81,20 @@ ${rules
 }
 const escapeHtml = (t) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
-function exportHtml() {
+// An uploaded picture as a data: URL, or its full address if it cannot be loaded now.
+async function inlined(url) {
+  const r = await fetch(url).catch(() => null);
+  const blob = r?.ok && (await r.blob().catch(() => null));
+  if (!blob) return url;
+  return new Promise((done) => {
+    const reader = new FileReader();
+    reader.onload = () => done(reader.result);
+    reader.onerror = () => done(url);
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function exportHtml() {
   if (renderTimer) render(); // include the last few keystrokes
   const clone = out.cloneNode(true);
   clone.querySelectorAll('[data-line], [data-end]').forEach((e) => {
@@ -90,17 +103,17 @@ function exportHtml() {
   });
   clone
     .querySelectorAll('a[href^="/"]:not([href^="//"])')
-    .forEach((a) => a.setAttribute('href', location.origin + a.getAttribute('href'))); // links keep working offline
-  clone
-    .querySelectorAll('img[src^="/"]:not([src^="//"])')
-    .forEach((i) => i.setAttribute('src', location.origin + i.getAttribute('src')));
+    .forEach((a) => a.setAttribute('href', location.origin + a.getAttribute('href'))); // they lead back to this server
+  // the pictures go into the file; those from other sites cannot be read, and stay links
+  const own = [...clone.querySelectorAll('img')].filter((img) => img.src.startsWith(`${location.origin}/`));
+  await Promise.all(own.map(async (img) => img.setAttribute('src', await inlined(img.src))));
   return `<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(nameEl.value || id)}</title><style>${exportCss()}</style></head><body><main class="prose">${clone.innerHTML}</main></body></html>\n`;
 }
 
-function download(kind) {
+async function download(kind) {
   const base = (nameEl.value.trim() || id).replace(/[\\/:*?"<>|\r\n]+/g, '-').slice(0, 80);
   const [text, type] =
-    kind === 'md' ? [editor.value, 'text/markdown;charset=utf-8'] : [exportHtml(), 'text/html;charset=utf-8'];
+    kind === 'md' ? [editor.value, 'text/markdown;charset=utf-8'] : [await exportHtml(), 'text/html;charset=utf-8'];
   const a = el('a', { href: URL.createObjectURL(new Blob([text], { type })), download: `${base}.${kind}` });
   document.body.append(a);
   a.click();
