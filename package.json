@@ -21,7 +21,6 @@
     "compression": "^1.8.2",
     "express": "^4.21.0",
     "markdown-it": "^14.1.0",
-    "markdown-it-task-lists": "^2.1.1",
     "yaml": "^2.9.1",
     "yazl": "^3.3.1"
   },

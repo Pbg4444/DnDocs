@@ -50,9 +50,8 @@ app.use((req, res, next) => {
 });
 app.use(express.json({ limit: '3mb' })); // a 1 MB document (the store's limit) grows when its quotes and newlines are escaped
 
-// Markdown libraries are served straight from node_modules (no bundler, no copies).
+// The markdown library is served straight from node_modules (no bundler, no copy).
 app.use('/vendor/markdown-it', express.static(path.join(root, 'node_modules/markdown-it/dist')));
-app.use('/vendor/task-lists', express.static(path.join(root, 'node_modules/markdown-it-task-lists/dist')));
 app.use('/assets', express.static(path.join(root, 'public/assets')));
 // An SVG can contain scripts. As a picture in a document they never run; the policy also stops them, and anything
 // from other sites, when its address is opened. Its own styles, fonts and pictures are fine.
