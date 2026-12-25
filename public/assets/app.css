@@ -234,30 +234,30 @@ body:not([class]) main {
 }
 .mode-edit .pane,
 .mode-view #imgBtn,
-.mode-view #editor {
+.mode-view #editorPane {
   display: none;
 }
-#editor {
+#editorPane {
   min-width: 0;
   min-height: 0;
   display: flex;
   background: var(--panel);
   border-right: 1px solid var(--line);
 }
-.mode-edit #editor {
+.mode-edit #editorPane {
   border-right: 0;
 }
-#editor .cm-editor {
+#editorPane .cm-editor {
   flex: 1;
   min-width: 0;
   height: 100%;
   background: transparent;
   color: var(--ink);
 }
-#editor .cm-editor.cm-focused {
+#editorPane .cm-editor.cm-focused {
   outline: none;
 }
-#editor .cm-scroller {
+#editorPane .cm-scroller {
   font:
     14px/1.65 ui-monospace,
     'SF Mono',
@@ -265,24 +265,24 @@ body:not([class]) main {
     Consolas,
     monospace;
 }
-#editor .cm-content {
+#editorPane .cm-content {
   padding: 1rem 1.1rem;
   caret-color: var(--ink);
 }
-#editor .cm-line {
+#editorPane .cm-line {
   padding: 0;
 }
-#editor .cm-activeLine {
+#editorPane .cm-activeLine {
   background: color-mix(in srgb, var(--ink) 6%, transparent);
 }
-#editor .cm-cursor {
+#editorPane .cm-cursor {
   border-left-color: var(--ink);
 }
-#editor .cm-selectionBackground,
-#editor .cm-focused .cm-selectionBackground {
+#editorPane .cm-selectionBackground,
+#editorPane .cm-focused .cm-selectionBackground {
   background: color-mix(in srgb, var(--accent) 28%, transparent) !important;
 }
-#editor .cm-placeholder {
+#editorPane .cm-placeholder {
   color: var(--muted);
 }
 .pane {
@@ -291,14 +291,14 @@ body:not([class]) main {
   min-height: 0;
   display: flex;
 }
-#preview {
+#docPane {
   flex: 1;
   min-width: 0;
   overflow: auto;
   padding: 1.25rem 1.75rem 3rem 3.25rem;
 }
 @media (prefers-reduced-motion: no-preference) {
-  #preview {
+  #docPane {
     scroll-behavior: smooth;
   }
 }
@@ -318,11 +318,11 @@ body:not([class]) main {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
   }
-  #editor {
+  #editorPane {
     border-right: 0;
     border-bottom: 1px solid var(--line);
   }
-  #editor .cm-scroller {
+  #editorPane .cm-scroller {
     font-size: 16px;
   }
   .title .name,
@@ -332,7 +332,7 @@ body:not([class]) main {
   .slug input {
     font-size: 14px;
   }
-  #preview {
+  #docPane {
     padding: 1rem 1rem 3rem 2.75rem;
   }
 }
@@ -443,13 +443,13 @@ body:not([class]) main {
 }
 
 /* chapter rail (fixed pills) + Table of Contents panel (pops out beside it, never resizes rows) */
-#toc {
+#tocNav {
   position: absolute;
   inset: 0;
   z-index: 3;
   pointer-events: none;
 }
-#toc > * {
+#tocNav > * {
   pointer-events: auto;
 }
 .rail {
@@ -533,7 +533,7 @@ body:not([class]) main {
   left: -0.7rem;
   width: 0.7rem;
 } /* hover bridge: the pointer can cross the gap */
-#toc.open .panel {
+#tocNav.open .panel {
   opacity: 1;
   visibility: visible;
   transition-delay: 0s;
@@ -602,7 +602,7 @@ body:not([class]) main {
   border-left-color: var(--accent);
 }
 @media (min-width: 761px) {
-  #preview {
+  #docPane {
     transition: padding-left 0.15s ease;
   }
   .pane.pinned .panel {
@@ -610,7 +610,7 @@ body:not([class]) main {
     visibility: visible;
     box-shadow: none;
   }
-  .pane.pinned #preview {
+  .pane.pinned #docPane {
     padding-left: 19.75rem;
   }
 }
@@ -1054,9 +1054,9 @@ h1 a {
 @media print {
   .bar,
   .notice,
-  #toc,
-  #editor,
-  #preview > :not(#out) {
+  #tocNav,
+  #editorPane,
+  #docPane > :not(#docText) {
     display: none !important;
   }
   body,
@@ -1066,7 +1066,7 @@ h1 a {
     display: block;
     height: auto;
   }
-  #preview {
+  #docPane {
     overflow: visible;
     padding: 0 !important;
   }

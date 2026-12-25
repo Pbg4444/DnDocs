@@ -2,7 +2,7 @@
 // `pad` is a spacer below the text, so that even the last chapter can scroll to the top.
 function createToc({ out, preview, pad, store, jump }) {
   const wide = matchMedia('(min-width: 761px)');
-  const toc = $('#toc'),
+  const toc = $('#tocNav'),
     rail = $('.rail'),
     panel = $('.panel'),
     list = $('.list'),
@@ -19,13 +19,17 @@ function createToc({ out, preview, pad, store, jump }) {
 
   // the preview was drawn again
   function update() {
-    const seen = {};
+    const seen = new Map(); // id -> how many headings wanted it
     heads = [...out.querySelectorAll('h1, h2, h3, h4')];
-    heads.forEach((h) => {
+    for (const h of heads) {
       const base = headingId(h.textContent);
-      seen[base] = (seen[base] || 0) + 1;
-      h.id = seen[base] > 1 ? `${base}-${seen[base]}` : base;
-    });
+      let n = (seen.get(base) || 0) + 1,
+        hid = n > 1 ? `${base}-${n}` : base;
+      while (n > 1 && seen.has(hid)) hid = `${base}-${++n}`; // "Part", "Part 2", "Part"
+      seen.set(base, n);
+      if (hid !== base) seen.set(hid, 1);
+      h.id = hid;
+    }
     const sig = heads.map((h) => `${h.tagName}${h.id}\n${h.textContent}`).join('\n');
     if (sig !== tocSig) {
       // only rebuild when the chapters actually changed

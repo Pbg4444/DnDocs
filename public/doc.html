@@ -11,15 +11,16 @@
     />
     <link rel="stylesheet" href="/assets/app.css" />
   </head>
+  <!-- Ids need a capital letter: headings in the document get ids too, in lowercase. -->
   <body>
     <header class="bar">
       <div class="menuwrap">
         <button
           class="icon"
-          id="gear"
+          id="gearBtn"
           aria-haspopup="menu"
           aria-expanded="false"
-          aria-controls="menu"
+          aria-controls="gearMenu"
           title="Settings"
           aria-label="Settings"
         >
@@ -30,9 +31,9 @@
             <circle cx="12" cy="12" r="3" />
           </svg>
         </button>
-        <div class="menu" id="menu" role="menu" hidden>
+        <div class="menu" id="gearMenu" role="menu" hidden>
           <button role="menuitem" id="imgBtn" hidden>Insert image…</button>
-          <div class="item has-sub" id="dl">
+          <div class="item has-sub" id="dlItem">
             <button role="menuitem" aria-haspopup="menu" aria-expanded="false">
               Download<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
             </button>
@@ -78,18 +79,18 @@
         </button>
       </div>
       <div class="title">
-        <input class="name" id="name" aria-label="Doc name" autocomplete="off" placeholder="Untitled" readonly />
+        <input class="name" id="docName" aria-label="Doc name" autocomplete="off" placeholder="Untitled" readonly />
         <div class="meta">
           <label class="slug" title="Changing the id changes the URL; old links and embeds lead to the new one"
             >/<input
-              id="slug"
+              id="docId"
               aria-label="Doc id"
               autocomplete="off"
               spellcheck="false"
               pattern="[a-z0-9][a-z0-9\-]{1,63}"
               readonly
           /></label>
-          <button class="lockbtn" id="lock" hidden>
+          <button class="lockbtn" id="lockBtn" hidden>
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <rect x="5" y="11" width="14" height="9" rx="2" />
               <path d="M8 11V8a4 4 0 0 1 8 0v3" />
@@ -98,23 +99,23 @@
         </div>
       </div>
     </header>
-    <div class="notice" id="notice" hidden>
+    <div class="notice" id="noticeBar" hidden>
       <span id="noticeText"></span><span class="actions" id="noticeActions"></span>
     </div>
     <div class="wrap">
       <main>
-        <div id="editor"></div>
+        <div id="editorPane"></div>
         <div class="pane">
-          <nav id="toc" aria-label="Chapters" hidden>
+          <nav id="tocNav" aria-label="Chapters" hidden>
             <div
               class="rail"
               tabindex="0"
               role="button"
               aria-label="Table of contents"
               aria-expanded="false"
-              aria-controls="tocpanel"
+              aria-controls="tocPanel"
             ></div>
-            <div class="panel" id="tocpanel">
+            <div class="panel" id="tocPanel">
               <header>
                 <span>Table of Contents</span
                 ><button
@@ -129,7 +130,7 @@
               <div class="list"></div>
             </div>
           </nav>
-          <article id="preview"><div class="prose" id="out"></div></article>
+          <article id="docPane"><div class="prose" id="docText"></div></article>
         </div>
       </main>
     </div>
