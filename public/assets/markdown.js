@@ -3,7 +3,7 @@
 // CommonMark + GFM tables/strikethrough. Raw HTML stays off (anyone can edit).
 // breaks: a single newline is a line break (like HackMD), so notes render the way they are typed.
 function createMarkdown({ embed }) {
-  const md = window.markdownit({ linkify: true, breaks: true }).use(window.markdownitTaskLists, { enabled: false });
+  const md = window.markdownit({ linkify: true, breaks: true }).use(taskLists);
   md.core.ruler.push('linemap', (state) => {
     // every block remembers its source lines: the key to text-based scroll sync
     for (const t of state.tokens)
@@ -25,6 +25,22 @@ function createMarkdown({ embed }) {
     };
   }
   return md;
+}
+
+// "- [ ] to do" and "- [x] done": list items with a checkbox, only to look at
+function taskLists(md) {
+  md.core.ruler.after('inline', 'tasklists', ({ tokens, Token }) => {
+    for (const [i, { type, content, children }] of tokens.entries()) {
+      const inItem = tokens[i - 1]?.type === 'paragraph_open' && tokens[i - 2]?.type === 'list_item_open';
+      const [, mark] = (type === 'inline' && inItem && content.match(/^\[([ xX])\] /)) || [];
+      if (!mark) continue;
+      const box = new Token('html_inline', '', 0);
+      box.content = `<input type="checkbox" disabled${mark === ' ' ? '' : ' checked'}>`;
+      children[0].content = children[0].content.slice(3);
+      children.unshift(box);
+      tokens[i - 2].attrSet('class', 'task-list-item');
+    }
+  });
 }
 
 // The id a heading gets, for the chapters and for links to it
