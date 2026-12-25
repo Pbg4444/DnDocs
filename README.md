@@ -108,7 +108,7 @@ Everything is optional; the defaults leave the site fully open, as before.
 
 ## Development
 
-`npm run lint` checks the code with ESLint and Prettier, `npm run format` applies Prettier's formatting, and `npm test` runs the tests against a temporary server and data folder. They need Node 20.19 or newer; running the server needs 18.
+`npm run lint` checks the code with ESLint and Prettier, `npm run format` applies Prettier's formatting, and `npm test` runs the tests against a temporary server and data folder. They need Node 20.19 or newer; running the server needs 18. GitHub does the same for every push to `main` and every pull request, and builds and starts the Docker image ([`checks.yml`](.github/workflows/checks.yml)).
 
 ## License
 
