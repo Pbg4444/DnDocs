@@ -10,7 +10,7 @@ import { DIR } from './lib/files.js';
 import { loadConfig } from './lib/config.js';
 import { createAuth } from './lib/auth.js';
 import { limiter } from './lib/limits.js';
-import { search } from './lib/search.js';
+import { matcher } from './lib/search.js';
 import { linksTo } from './lib/links.js';
 import { zip } from './lib/export.js';
 
@@ -19,17 +19,18 @@ const PORT = process.env.PORT || 3000;
 // e.g. FRAME_ANCESTORS="https://mysite.com https://other.com"; unset = any site may embed.
 const FRAME_ANCESTORS = process.env.FRAME_ANCESTORS;
 
-let S, limits, documents;
+let S, limits, documents, auth;
 try {
   ({ security: S, limits, documents } = loadConfig());
+  auth = createAuth({ dataDir: DIR, master: S.master_password });
 } catch (e) {
   console.error(e.message);
   process.exit(1);
 }
-const auth = createAuth({ dataDir: DIR, master: S.master_password });
 
 const app = express();
 app.disable('x-powered-by');
+app.set('query parser', 'simple'); // ?a[b]=c is just a strange name
 app.set('trust proxy', process.env.TRUST_PROXY || 'loopback'); // nginx on the same machine
 app.use(compression());
 
@@ -171,18 +172,22 @@ app.post(
   }),
 );
 
-// Documents locked for viewing are left out, unless it is the master password that asks.
-const listed = async (req) => {
-  const docs = (await store.all()).map((d) => (S.document_specific_security ? d : { ...d, lock: null }));
-  return docs.filter((d) => d.lock !== 'view' || isMaster(req));
-};
+// store.all() for the list: those locked for viewing are left out, unless it is the master password that asks.
+const listed = (req, pick) =>
+  store.all((d) => {
+    const lock = S.document_specific_security ? d.lock : null;
+    return (lock !== 'view' || isMaster(req)) && pick({ ...d, lock });
+  });
 app.get(
   '/api/docs', // ?q=words to search for
   wrap(async (req, res) => {
     if (!can.list(req)) return deny(res, null, 'list');
-    const docs = await listed(req);
-    const found = req.query.q ? search(docs, req.query.q) : docs;
-    res.json(found.map(({ id, name, updated, lock, snippet }) => ({ id, name, updated, lock, snippet })));
+    const match = matcher(req.query.q);
+    const found = await listed(req, (d) => {
+      const hit = match(d);
+      return hit && { id: d.id, name: d.name, updated: d.updated, lock: d.lock, ...hit };
+    });
+    res.json([...found.filter((d) => !d.snippet), ...found.filter((d) => d.snippet)]); // names that match go first
   }),
 );
 
@@ -194,10 +199,9 @@ app.get(
     if (!can.list(req)) return deny(res, null, 'list');
     if (!isMaster(req) && !exports.take(req.ip))
       return res.status(429).json({ error: 'Too many downloads from here. Try again in an hour.' });
-    const file = await zip(await listed(req));
-    file.on('error', (e) => res.destroy(e));
+    const docs = await listed(req, ({ id, updated, content }) => ({ id, updated, pictures: images.namesIn(content) }));
     res.attachment(`dndocs-${new Date().toISOString().slice(0, 10)}.zip`);
-    file.outputStream.pipe(res);
+    await zip(docs, res);
   }),
 );
 
@@ -279,8 +283,8 @@ app.get(
     const rec = await store.get(req.params.id);
     if (!can.view(req, rec)) return deny(res, rec, 'view');
     if (!can.list(req)) return res.json([]);
-    const from = linksTo(await listed(req), [rec.id, ...(await store.oldIds(rec.id))], req.get('host'));
-    res.json(from.map(({ id, name }) => ({ id, name })));
+    const links = linksTo([rec.id, ...(await store.oldIds(rec.id))], req.get('host'));
+    res.json(await listed(req, (d) => links(d) && { id: d.id, name: d.name }));
   }),
 );
 
@@ -421,6 +425,11 @@ app.use((err, req, res, _next) => {
 });
 
 const server = app.listen(PORT, () => console.log(`DnDocs on http://localhost:${server.address().port}`));
+server.on('error', (e) => {
+  const inUse = 'something is running there already, maybe DnDocs itself. PORT=3001 npm start uses another one.';
+  console.error(`Cannot use port ${PORT}: ${e.code === 'EADDRINUSE' ? inUse : e.message}`);
+  process.exit(1);
+});
 
 const tidy = () => store.tidy().catch(console.error);
 tidy();

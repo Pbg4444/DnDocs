@@ -345,6 +345,30 @@ test('old addresses lead to a renamed document', async (t) => {
   assert.equal((await call('GET', '/api/docs/bb')).body.movedTo, undefined);
 });
 
+test('values that are not text are refused, and do no harm', async (t) => {
+  const { call, status } = await serve(t);
+  await call('POST', '/api/docs', { id: 'doc' });
+  const saved = await call('PUT', '/api/docs/doc', { content: 'text', force: true });
+  for (const odd of [{}, [], { toString: 1 }]) {
+    assert.equal(await status('PUT', '/api/docs/doc', { content: odd, force: true }), 400);
+    assert.equal(await status('PUT', '/api/docs/doc', { name: odd, force: true }), 400);
+    assert.equal(await status('POST', '/api/docs', { id: odd }), 400);
+    assert.equal(await status('POST', '/api/docs/doc/rename', { id: odd }), 400);
+  }
+  assert.equal(await status('GET', '/api/docs?q[toString]=1'), 200);
+  assert.deepEqual((await call('GET', '/api/docs/doc')).body, saved.body);
+});
+
+test('a document that cannot be read does not hide the others', async (t) => {
+  const { call, data } = await serve(t);
+  await call('POST', '/api/docs', { id: 'doc' });
+  fs.symlinkSync('loop.md', path.join(data, 'loop.md'));
+  assert.deepEqual(
+    (await call('GET', '/api/docs')).body.map((d) => d.id),
+    ['doc'],
+  );
+});
+
 test('search', async (t) => {
   const { call, token } = await serve(t);
   const master = await token('master');
@@ -636,6 +660,14 @@ test('without a config file it says to copy the default one, unless MASTER_PASSW
   assert.match(stderr(), /there is no missing\.yaml\. Copy config\.default\.yaml to missing\.yaml/);
   const { call } = await serve(t, {}, {}, { CONFIG: 'missing.yaml', MASTER_PASSWORD: 'from-env' });
   assert.equal((await call('GET', '/api/config')).body.canCreate, true);
+});
+
+test('a port that is taken is said plainly', async (t) => {
+  const { base } = await serve(t);
+  const { exited, stderr } = launch(t, RELAXED, {}, { PORT: new URL(base).port });
+  assert.equal(await exited, 1);
+  assert.match(stderr(), /^Cannot use port \d+: something is running there already/);
+  assert.doesNotMatch(stderr(), /at .*\.js/);
 });
 
 test('the default view mode', async (t) => {
