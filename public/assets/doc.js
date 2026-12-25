@@ -5,15 +5,15 @@ const embed = new URLSearchParams(location.search).has('embed'); // the only que
 document.documentElement.classList.toggle('embed', embed);
 let id = location.pathname.replace(/^\/+|\/+$/g, '');
 const pageUrl = (frag = '') => `/${id}${embed ? '?embed' : ''}${frag ? `#${frag}` : ''}`;
-const nameEl = $('#name'),
-  slugEl = $('#slug'),
-  out = $('#out'),
-  notice = $('#notice'),
+const nameEl = $('#docName'),
+  slugEl = $('#docId'),
+  out = $('#docText'),
+  notice = $('#noticeBar'),
   noticeText = $('#noticeText'),
   noticeActions = $('#noticeActions'),
-  preview = $('#preview');
+  preview = $('#docPane');
 const editor = DnDEditor.create({
-  parent: $('#editor'),
+  parent: $('#editorPane'),
   placeholder: 'Write markdown here',
   onChange: () => {
     renderSoon();
@@ -475,7 +475,7 @@ window.addEventListener('beforeunload', (e) => {
 
 // ---- access: a locked document is read-only until its password is entered ----
 const secBtn = $('#secBtn'),
-  lockBtn = $('#lock');
+  lockBtn = $('#lockBtn');
 
 function applyAccess() {
   const locked = !doc.canEdit;

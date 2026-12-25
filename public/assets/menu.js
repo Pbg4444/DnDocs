@@ -1,8 +1,8 @@
 // The settings menu (gear), and its downloads.
 // Uses the page's state and helpers from doc.js.
-const gear = $('#gear'),
-  menu = $('#menu'),
-  dl = $('#dl'),
+const gear = $('#gearBtn'),
+  menu = $('#gearMenu'),
+  dl = $('#dlItem'),
   dlBtn = dl.querySelector(':scope > button');
 
 const subOpen = (open) => {
