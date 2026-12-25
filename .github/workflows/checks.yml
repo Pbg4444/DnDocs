@@ -1,0 +1,54 @@
+name: Checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [20, 24]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - name: Bundles match src/
+        run: npm run build && git diff --exit-code
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: docker build -t dndocs .
+      - name: Does not start without a master password
+        run: |
+          code=0
+          timeout 20 docker run --rm dndocs || code=$?
+          test $code = 1
+      - name: Starts, and keeps documents
+        run: |
+          start() { docker run -d --name dndocs -p 3000:3000 -v dndocs:/data -e MASTER_PASSWORD=test dndocs; }
+          get() { curl -fsS --retry 20 --retry-delay 1 --retry-all-errors "http://localhost:3000$1"; }
+          start
+          get /health
+          curl -fsS -H 'content-type: application/json' -d '{"id":"hello"}' http://localhost:3000/api/docs
+          docker stop dndocs
+          docker rm dndocs
+          start
+          get /api/docs/hello
+      - if: failure()
+        run: docker logs dndocs
