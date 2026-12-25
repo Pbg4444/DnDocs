@@ -21,7 +21,34 @@ test('pictures nobody uses go after 30 days', async () => {
   assert.equal(fs.readdirSync(images.FOLDER).length, 2);
   await store.tidy(Date.now() + 31 * DAY);
   assert.deepEqual(fs.readdirSync(images.FOLDER), [used]);
-  assert.equal(await images.space(), 1);
+  assert.equal((await images.space()).bytes, 1);
+});
+
+test('a picture stays when it cannot be known whether it is still used', async () => {
+  const LATER = Date.now() + 31 * 24 * 60 * 60e3;
+  const kept = await images.add(Buffer.from('c'), 'png');
+  const loop = path.join(process.env.DATA_DIR, 'loop.md');
+  fs.symlinkSync('loop.md', loop); // cannot be read
+  await assert.rejects(store.tidy(LATER), /ELOOP/);
+  assert.ok(fs.existsSync(path.join(images.FOLDER, kept)));
+  fs.unlinkSync(loop);
+  await store.tidy(LATER);
+  assert.ok(!fs.existsSync(path.join(images.FOLDER, kept)));
+});
+
+test('cleaning up does not take the pictures of a document that is being renamed', async () => {
+  const LATER = Date.now() + 31 * 24 * 60 * 60e3;
+  const ids = ['aa-moving', 'zz-moving'];
+  await store.create({ id: ids[0] });
+  for (let round = 0; round < 10; round++) {
+    const picture = await images.add(Buffer.from('d'), 'png');
+    await store.save(ids[0], { content: `![](/i/${picture})`, force: true }, 'me');
+    for (let i = 0; i < 6; i++) await store.create({ id: `filler-${round}-${i}` });
+    const tidy = store.tidy(LATER);
+    for (let i = 0; i < 5; i++) await store.rename(ids[0], ids.reverse()[0]);
+    await tidy;
+    assert.ok(fs.existsSync(path.join(images.FOLDER, picture)), `round ${round}`);
+  }
 });
 
 test('the trash is emptied after 30 days', async () => {
