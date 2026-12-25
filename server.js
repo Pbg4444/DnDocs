@@ -44,6 +44,7 @@ app.use((req, res, next) => {
     'Content-Security-Policy': CSP.join('; '),
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'same-origin', // the address of a document is all it takes to open it: do not tell other sites
+    'X-Robots-Tag': 'noindex, nofollow', // nor search engines
   });
   next();
 });

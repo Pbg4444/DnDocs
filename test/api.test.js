@@ -369,6 +369,12 @@ test('a document that cannot be read does not hide the others', async (t) => {
   );
 });
 
+test('search engines are asked to stay away', async (t) => {
+  const { base } = await serve(t);
+  for (const url of ['/', '/doc', '/api/docs'])
+    assert.match((await fetch(base + url)).headers.get('x-robots-tag'), /noindex/);
+});
+
 test('search', async (t) => {
   const { call, token } = await serve(t);
   const master = await token('master');

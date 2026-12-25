@@ -103,6 +103,7 @@ Everything is optional; the defaults leave the site fully open, as before.
 - Editor: CodeMirror 6 in markdown mode (syntax hints, no WYSIWYG). The bundles in `public/assets/` are prebuilt; to change them edit `src/` and run `npm run build`. The licenses of what they contain are in [`licenses.txt`](public/assets/licenses.txt). `npm install --omit=dev` is enough to run the server.
 - Rendering: markdown-it (CommonMark + GFM tables, strikethrough, task lists), with single newlines as line breaks (like HackMD). Raw HTML is disabled. Code blocks that name their language are colored by highlight.js.
 - No accounts. Wrong passwords and new documents are limited per visitor (`limits` in `config.yaml`); for a busy public server, add a general rate limit in a reverse proxy. Limits need the visitor's real address: if the proxy is not on the same machine, set `TRUST_PROXY` to its address.
+- Search engines are asked not to list anything (`X-Robots-Tag: noindex`). That keeps documents out of search results, not out of reach: whoever has the address can still open them.
 - Responses are compressed, and a Content-Security-Policy keeps foreign scripts out of the pages.
 
 ## Development
