@@ -336,9 +336,9 @@ app.post(
     if (err?.type === 'entity.too.large') return failed(413, `Image too large (${limits.image_size_mb} MB max).`);
     const type = !err && Buffer.isBuffer(req.body) && images.typeOf(req.body);
     if (!type) return failed(400, 'Only PNG, JPEG, GIF, WebP, AVIF and SVG images can be added.');
-    if (limits.images_total_mb && (await images.space()) + req.body.length > limits.images_total_mb * MB)
-      return failed(507, 'There is no space left for images on this server.');
-    res.status(201).json({ url: `/i/${await images.add(req.body, type)}` });
+    const name = await images.add(req.body, type, limits.images_total_mb * MB);
+    if (!name) return failed(507, 'There is no space left for images on this server.');
+    res.status(201).json({ url: `/i/${name}` });
   }),
 );
 

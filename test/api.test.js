@@ -494,6 +494,15 @@ test('images: upload, types, limits, cleaning up', async (t) => {
   assert.ok(fs.readdirSync(path.join(data, '.images')).includes(third.slice(3)));
 });
 
+test('images: those sent at the same time share the space that is left', async (t) => {
+  const { call, base } = await serve(t, {}, { images_total_mb: 0.001 });
+  await call('POST', '/api/docs', { id: 'doc' });
+  const body = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(400)]);
+  const sent = Array.from({ length: 6 }, () => fetch(`${base}/api/docs/doc/images`, { method: 'POST', body }));
+  const kept = (await Promise.all(sent)).filter((r) => r.status === 201);
+  assert.equal(kept.length, 2);
+});
+
 test('images: SVG', async (t) => {
   const { call, base } = await serve(t);
   await call('POST', '/api/docs', { id: 'doc' });
